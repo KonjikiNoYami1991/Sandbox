@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
 #
 # setup-sandbox.sh
-# Turns a fresh Debian-based Proxmox LXC container into a general-purpose
-# sandbox with networking, diagnostics and everyday CLI tools.
+# Turns a fresh Debian or Ubuntu system into a general-purpose sandbox with
+# networking, diagnostics and everyday CLI tools. It works the same way on a
+# virtual machine (any hypervisor or cloud), an LXC/LXD/Incus container
+# (Proxmox VE included), WSL, a Docker/Podman container or bare metal.
 #
-# Supported: Debian 12 (bookworm), Debian 13 (trixie). Run as root.
+# Supported: Debian 12 (bookworm), Debian 13 (trixie), Ubuntu 22.04/24.04/26.04.
+# Other Debian/Ubuntu derivatives usually work too. Run as root.
 # Run with --help for the available options.
 #
 # Licensed under the MIT License. See LICENSE.
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.4.0"
+SCRIPT_VERSION="1.5.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
 
 # --------------------------------------------------------------------------
 # Package groups
-# Packages missing from the current Debian release are skipped with a warning.
+# Packages missing from the current release are skipped with a warning.
 # --------------------------------------------------------------------------
 declare -A GROUPS_PKGS=(
   [base]="ca-certificates gnupg apt-transport-https lsb-release locales tzdata sudo bash-completion less man-db file bc whiptail"
@@ -79,7 +82,7 @@ fmt_time() {
 
 usage() {
   cat <<'EOF_USAGE'
-setup-sandbox.sh - turn a Debian Proxmox LXC container into a sandbox
+setup-sandbox.sh - turn a Debian/Ubuntu system (VM, container or bare metal) into a sandbox
 
 Usage: setup-sandbox.sh [options]
   -y, --yes            Do not ask for confirmation
@@ -284,7 +287,7 @@ done
 #   --timezone auto   detect it from the public IP address
 #   --keep-timezone   keep the system zone
 #   (default)         keep the system zone, or detect it when the system
-#                     is still on UTC, as fresh LXC templates are
+#                     is still on UTC, as fresh templates and cloud images are
 # --------------------------------------------------------------------------
 current_timezone() {
   local tz=""
@@ -323,14 +326,90 @@ elif [[ $KEEP_TZ -eq 0 && ( "$TIMEZONE" == "auto" || "$SYSTEM_TZ" =~ ^(Etc/)?(UT
 fi
 export TZ="$TARGET_TZ"
 
-# Memory and swap of the container in MB (lxcfs shows the container's limits)
+# --------------------------------------------------------------------------
+# Environment: where the script runs (virtual machine, container, WSL or
+# physical machine). It only changes the hints shown when something goes
+# wrong (how to add memory or disk space): the installation is the same.
+# --------------------------------------------------------------------------
+detect_virt() {
+  local v="" c=""
+  if command -v systemd-detect-virt >/dev/null 2>&1; then
+    v="$(systemd-detect-virt 2>/dev/null || true)"
+  fi
+  if [[ -n "$v" ]]; then echo "$v"; return; fi
+  # Without systemd (e.g. Docker images): look for the usual markers
+  if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then echo wsl; return; fi
+  if [[ -f /.dockerenv ]]; then echo docker; return; fi
+  if [[ -f /run/.containerenv ]]; then echo podman; return; fi
+  c="$(tr '\0' '\n' </proc/1/environ 2>/dev/null | sed -n 's/^container=//p' | head -n 1 || true)"
+  if [[ -n "$c" ]]; then echo "$c"; return; fi
+  if grep -qw hypervisor /proc/cpuinfo 2>/dev/null; then echo vm-other; return; fi
+  echo unknown
+}
+
+VIRT="$(detect_virt)"
+case "$VIRT" in
+  lxc|lxc-libvirt)                 ENV_KIND=container; ENV_LABEL="LXC container (Proxmox VE, LXD, Incus or plain LXC)" ;;
+  docker|podman|systemd-nspawn|openvz|rkt|proot|pouch|container-other)
+                                   ENV_KIND=container; ENV_LABEL="$VIRT container" ;;
+  wsl)                             ENV_KIND=wsl;       ENV_LABEL="Windows Subsystem for Linux (WSL)" ;;
+  none)                            ENV_KIND=physical;  ENV_LABEL="physical machine (no virtualization detected)" ;;
+  unknown)                         ENV_KIND=unknown;   ENV_LABEL="unknown environment" ;;
+  *)                               ENV_KIND=vm;        ENV_LABEL="virtual machine ($VIRT)" ;;
+esac
+
+# Hints for the environment: hint_lines memory|disk|reboot
+SWAPFILE_HINT="fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile"
+hint_lines() {
+  case "$1:$ENV_KIND:$VIRT" in
+    memory:container:lxc*)
+      detail "Proxmox VE host:  pct set <CTID> --memory 2048 --swap 1024   (no restart needed)"
+      detail "LXD/Incus host:   incus config set <name> limits.memory 2GiB   (LXD: lxc config set ...)"
+      detail "Plain LXC:        raise lxc.cgroup2.memory.max in the container config" ;;
+    memory:container:*)
+      detail "Recreate the container with more memory, e.g. docker run --memory 2g --memory-swap 3g ..."
+      detail "(Docker Desktop: raise the memory limit in Settings > Resources)" ;;
+    memory:vm:*)
+      detail "Give the VM more RAM in the hypervisor settings (e.g. Proxmox VE: qm set <VMID> --memory 2048)"
+      detail "or add 1 GB of swap inside the VM: $SWAPFILE_HINT" ;;
+    memory:wsl:*)
+      detail "On Windows, in %UserProfile%\\.wslconfig under [wsl2]: memory=4GB and swap=2GB, then: wsl --shutdown" ;;
+    memory:*)
+      detail "Add 1 GB of swap: $SWAPFILE_HINT" ;;
+
+    disk:container:lxc*)
+      detail "Proxmox VE host:  pct resize <CTID> rootfs +4G"
+      detail "LXD/Incus host:   incus config device override <name> root size=16GiB"
+      detail "                  (or 'device set' if the root disk is defined on the instance itself)" ;;
+    disk:container:*)
+      detail "Free space on the container host, e.g. with: docker system prune" ;;
+    disk:vm:*)
+      detail "Enlarge the virtual disk in the hypervisor (e.g. Proxmox VE: qm resize <VMID> scsi0 +4G),"
+      detail "then grow partition and filesystem inside the VM, e.g.: growpart /dev/sda 1 && resize2fs /dev/sda1"
+      detail "(check the names with lsblk; with LVM use lvextend -r -l +100%FREE on the logical volume)" ;;
+    disk:wsl:*)
+      detail "Free space on the Windows drive, or raise the WSL disk size: wsl --manage <distro> --resize <size>" ;;
+    disk:*)
+      detail "Free some space: apt-get clean, journalctl --vacuum-size=100M, or remove unused files" ;;
+
+    reboot:container:lxc*)
+      detail "Proxmox VE host: pct reboot <CTID>  |  LXD/Incus host: incus restart <name>" ;;
+    reboot:container:*)
+      detail "From the host: docker restart <name> (or podman restart <name>)" ;;
+  esac
+  case "$1:$ENV_KIND:$VIRT" in
+    memory:container:lxc*|disk:container:lxc*) detail "(replace <CTID> or <name> with this container's ID or name)" ;;
+    memory:vm:*|disk:vm:*)                     detail "(replace <VMID> with this virtual machine's ID)" ;;
+  esac
+}
+
+# Memory and swap in MB (inside LXC, lxcfs shows the container's own limits)
 mem_mb()  { awk '/^MemTotal:/  {printf "%d", $2 / 1024}' /proc/meminfo; }
 swap_mb() { awk '/^SwapTotal:/ {printf "%d", $2 / 1024}' /proc/meminfo; }
 
 memory_help() {
-  warn "RAM: $(mem_mb) MB, swap: $(swap_mb) MB. To give the container more memory, run on the Proxmox host:"
-  detail "pct set <CTID> --memory 2048 --swap 1024"
-  detail "(replace <CTID> with this container's ID; no restart needed)"
+  warn "RAM: $(mem_mb) MB, swap: $(swap_mb) MB. To add memory:"
+  hint_lines memory
 }
 
 # A process killed by SIGKILL (exit code 137) while unpacking packages is almost
@@ -341,24 +420,23 @@ out_of_memory() { [[ $LAST_RC -eq 137 ]]; }
 # --------------------------------------------------------------------------
 # Pre-flight checks
 # --------------------------------------------------------------------------
-[[ $EUID -eq 0 ]] || die "Run this script as root."
+[[ $EUID -eq 0 ]] || die "Run this script as root (e.g. with: sudo bash setup-sandbox.sh)."
 [[ -r /etc/os-release ]] || die "/etc/os-release not found."
 # shellcheck disable=SC1091
 . /etc/os-release
-[[ "${ID:-}" == "debian" || "${ID_LIKE:-}" == *debian* ]] || die "This script supports Debian-based systems only (found: ${ID:-unknown})."
-case "${VERSION_ID:-}" in
-  12|13) ;;
-  *) warn "Tested on Debian 12/13 only (found: ${PRETTY_NAME:-unknown}). Continuing anyway." ;;
+[[ "${ID:-}" == "debian" || "${ID:-}" == "ubuntu" || " ${ID_LIKE:-} " == *" debian "* || " ${ID_LIKE:-} " == *" ubuntu "* ]] \
+  || die "This script needs a Debian or Ubuntu based system with apt (found: ${PRETTY_NAME:-${ID:-unknown}})."
+command -v apt-get >/dev/null 2>&1 || die "apt-get not found: this script needs a Debian or Ubuntu based system."
+case "${ID:-}:${VERSION_ID:-}" in
+  debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
+  *) warn "Supported: Debian 12/13 and Ubuntu 22.04/24.04/26.04 (found: ${PRETTY_NAME:-unknown}). Continuing anyway." ;;
 esac
 
-VIRT="$(systemd-detect-virt 2>/dev/null || echo unknown)"
-[[ "$VIRT" == "lxc" ]] || warn "Not running inside LXC (detected: $VIRT). Continuing anyway."
-
-# Large packages (e.g. libwireshark) can exhaust a small container while unpacking
+# Large packages (e.g. libwireshark) can exhaust a small system while unpacking
 MEM_TOTAL=$(( $(mem_mb) + $(swap_mb) ))
 if (( MEM_TOTAL < 1024 )); then
   warn "Only $(mem_mb) MB of RAM and $(swap_mb) MB of swap: installing large packages may fail. 1 GB or more is recommended."
-  detail "On the Proxmox host: pct set <CTID> --memory 2048 --swap 1024"
+  hint_lines memory
 fi
 
 : >"$LOG_FILE" 2>/dev/null || LOG_FILE=/dev/null
@@ -386,10 +464,11 @@ CURRENT_STEP=0
 SCRIPT_START=$SECONDS
 
 echo
-echo "${C_BOLD}Proxmox LXC Sandbox setup v$SCRIPT_VERSION${C_RESET}"
+echo "${C_BOLD}Linux Sandbox setup v$SCRIPT_VERSION${C_RESET}"
 info "Started: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%:z)')"
 info "Time zone: $TARGET_TZ ($TZ_SOURCE)"
-info "System:  ${PRETTY_NAME:-Debian} ($VIRT, $(uname -m))"
+info "System:  ${PRETTY_NAME:-Linux} ($(uname -m))"
+info "Runs on: $ENV_LABEL"
 info "Groups:  ${SELECTED[*]}"
 if [[ -n "${EXTRA_PACKAGES:-}" ]]; then info "Extra:   $EXTRA_PACKAGES"; fi
 info "Upgrade: $([[ $DO_UPGRADE -eq 1 ]] && echo yes || echo no) | Ookla: $([[ $INSTALL_OOKLA -eq 1 ]] && echo yes || echo no) | Log: $LOG_FILE"
@@ -411,9 +490,8 @@ APT_OPTS=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-co
 free_mb() { df -Pm / | awk 'NR==2 {print $4}'; }
 
 disk_full_help() {
-  warn "Free space on /: $(free_mb) MB. To enlarge the disk, run on the Proxmox host:"
-  detail "pct resize <CTID> rootfs +4G"
-  detail "(replace <CTID> with this container's ID)"
+  warn "Free space on /: $(free_mb) MB. To get more space:"
+  hint_lines disk
 }
 
 # Space needed by an apt install/upgrade in MB (download + unpacked size),
@@ -447,11 +525,11 @@ apt_step() {
   [[ $LAST_RC -eq 0 ]] && return 0
   if grep -q 'No space left' <<<"$LAST_ERRORS"; then
     disk_full_help
-    die "The disk is full. Free some space or enlarge the container disk, then run the script again."
+    die "The disk is full. Free some space or enlarge the disk, then run the script again."
   fi
   if out_of_memory; then
     memory_help
-    die "The container ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
+    die "The system ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
   fi
   warn "Trying to repair the package system and retry..."
   # Damaged or truncated downloads ("unexpected end of file", hash errors)
@@ -461,7 +539,7 @@ apt_step() {
   run_step --soft "Fixing broken dependencies" apt-get -f install "${APT_OPTS[@]}"
   if out_of_memory; then
     memory_help
-    die "The container ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
+    die "The system ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
   fi
   run_step "$msg (retry)" "$@"
 }
@@ -594,7 +672,7 @@ fi
 
 # --------------------------------------------------------------------------
 # 4. Official Ookla Speedtest CLI, installed as 'speedtest-ookla' so it
-#    does not clash with Debian's 'speedtest-cli'
+#    does not clash with the distribution's 'speedtest-cli'
 # --------------------------------------------------------------------------
 if [[ $INSTALL_OOKLA -eq 1 ]]; then
   section "Installing Ookla Speedtest CLI"
@@ -616,7 +694,8 @@ if [[ $INSTALL_OOKLA -eq 1 ]]; then
     if [[ -s "$OOKLA_TMP/ookla.tgz" ]] && tar -xzf "$OOKLA_TMP/ookla.tgz" -C "$OOKLA_TMP" speedtest >>"$LOG_FILE" 2>&1; then
       # The binary goes in its own folder; 'speedtest-ookla' is a small wrapper
       # that sets HOME when it is missing (e.g. in a shell opened with
-      # 'pct enter'): without HOME, Ookla's CLI crashes with
+      # 'pct enter', 'lxc-attach' or a bare 'docker exec'): without HOME,
+      # Ookla's CLI crashes with
       # "basic_string::_M_construct null not valid"
       install -d /usr/local/lib/speedtest-ookla
       install -m 0755 "$OOKLA_TMP/speedtest" /usr/local/lib/speedtest-ookla/speedtest
@@ -624,7 +703,8 @@ if [[ $INSTALL_OOKLA -eq 1 ]]; then
 #!/bin/sh
 # Wrapper for the official Ookla Speedtest CLI (installed by setup-sandbox.sh).
 # Ookla's CLI keeps its settings in ~/.config/ookla and crashes when HOME is
-# not set, as in shells opened with 'pct enter': set it from the user database.
+# not set (e.g. shells opened with 'pct enter' or 'lxc-attach'): set it from the
+# user database.
 if [ -z "${HOME:-}" ]; then
   HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"
   [ -n "$HOME" ] || HOME=/root
@@ -635,7 +715,7 @@ EOF
       chmod 0755 /usr/local/bin/speedtest-ookla
       ok "Installed as 'speedtest-ookla' (v$OOKLA_VERSION)."
     else
-      warn "Ookla Speedtest not installed (Debian's 'speedtest-cli' is still available)."
+      warn "Ookla Speedtest not installed ('speedtest-cli' from the distribution is still available)."
     fi
     rm -rf "$OOKLA_TMP"
   fi
@@ -653,11 +733,19 @@ info "Checking locale en_US.UTF-8..."
 # (the list is read into a variable first: "locale -a | grep -q" fails
 #  under pipefail when grep exits early and locale gets SIGPIPE)
 LOCALES="$(locale -a 2>/dev/null || true)"
-if [[ -f /etc/locale.gen ]] && ! grep -qi '^en_US\.utf-\?8$' <<<"$LOCALES"; then
+if grep -qi '^en_US\.utf-\?8$' <<<"$LOCALES"; then
+  ok "Locale en_US.UTF-8 already available."
+elif ! command -v locale-gen >/dev/null 2>&1; then
+  warn "locale-gen not found, locale en_US.UTF-8 not generated."
+elif [[ -f /etc/locale.gen ]] && grep -q '^# *en_US.UTF-8 UTF-8' /etc/locale.gen; then
+  # Debian (and recent Ubuntu): enable the line in /etc/locale.gen
   sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
   run_step --soft "Generating locale en_US.UTF-8" timeout 180 locale-gen
+elif [[ -f /etc/locale.gen ]] && grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen; then
+  run_step --soft "Generating locale en_US.UTF-8" timeout 180 locale-gen
 else
-  ok "Locale en_US.UTF-8 already available."
+  # Ubuntu without the line in /etc/locale.gen: locale-gen takes the name
+  run_step --soft "Generating locale en_US.UTF-8" timeout 180 locale-gen en_US.UTF-8
 fi
 
 if [[ "$TARGET_TZ" == "$SYSTEM_TZ" ]]; then
@@ -678,7 +766,8 @@ if command -v vnstatd >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
   run_step --soft "Starting vnStat service" timeout 30 systemctl restart --no-block vnstat
 fi
 
-# HOME: shells opened with 'pct enter' may start without HOME, which breaks
+# HOME: shells opened from the host of a container ('pct enter', 'lxc-attach',
+# some 'docker exec' or 'incus exec' setups) may start without HOME, which breaks
 # programs that keep settings in the home folder (e.g. Ookla's CLI).
 # Set it in every new shell, only when it is missing:
 #   - /etc/profile.d/sandbox-home.sh  -> login shells
@@ -686,28 +775,54 @@ fi
 info "Making sure every shell has HOME set..."
 # shellcheck disable=SC2016  # kept literal: it is expanded later, in each new shell
 HOME_SNIPPET='if [ -z "${HOME:-}" ]; then HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"; [ -n "$HOME" ] || HOME=/root; export HOME; fi'
-printf '%s\n%s\n' "# Set HOME when missing (e.g. 'pct enter'). Added by setup-sandbox.sh" "$HOME_SNIPPET" \
+printf '%s\n%s\n' "# Set HOME when missing (e.g. 'pct enter', 'lxc-attach'). Added by setup-sandbox.sh" "$HOME_SNIPPET" \
   >/etc/profile.d/sandbox-home.sh
-if [[ -f /etc/bash.bashrc ]] && ! grep -q '>>> proxmox-lxc-sandbox: HOME >>>' /etc/bash.bashrc; then
-  printf '\n%s\n%s\n%s\n' "# >>> proxmox-lxc-sandbox: HOME >>>" "$HOME_SNIPPET" "# <<< proxmox-lxc-sandbox: HOME <<<" \
-    >>/etc/bash.bashrc
+if [[ -f /etc/bash.bashrc ]]; then
+  # Versions before 1.5.0 used the 'proxmox-lxc-sandbox' markers: replace that block
+  sed -i '/^# >>> proxmox-lxc-sandbox: HOME >>>$/,/^# <<< proxmox-lxc-sandbox: HOME <<<$/d' /etc/bash.bashrc
+  if ! grep -q '^# >>> sandbox: HOME >>>$' /etc/bash.bashrc; then
+    printf '\n%s\n%s\n%s\n' "# >>> sandbox: HOME >>>" "$HOME_SNIPPET" "# <<< sandbox: HOME <<<" \
+      >>/etc/bash.bashrc
+  fi
 fi
 ok "HOME is set automatically in new shells (takes effect in the next shell)."
 
 info "Installing helper command 'sandbox-info'..."
 cat >/usr/local/bin/sandbox-info <<'EOF'
 #!/usr/bin/env bash
-# Quick overview of this sandbox container.
+# Quick overview of this sandbox (VM, container or physical machine).
 . /etc/os-release
+virt="$(systemd-detect-virt 2>/dev/null || true)"
+if [[ -z "$virt" ]]; then
+  if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then virt=wsl
+  elif [[ -f /.dockerenv ]]; then virt=docker
+  elif [[ -f /run/.containerenv ]]; then virt=podman
+  elif grep -qw hypervisor /proc/cpuinfo 2>/dev/null; then virt=vm
+  else virt=unknown; fi
+fi
+case "$virt" in
+  lxc|lxc-libvirt|docker|podman|systemd-nspawn|openvz) env="container ($virt)" ;;
+  wsl)     env="WSL" ;;
+  none)    env="physical machine" ;;
+  unknown) env="unknown" ;;
+  *)       env="virtual machine ($virt)" ;;
+esac
+dns="$(awk '/^nameserver/ {print $2}' /etc/resolv.conf 2>/dev/null | paste -sd ' ')"
+# With systemd-resolved, resolv.conf only shows the local stub (127.0.0.53)
+if [[ "$dns" == "127.0.0.53" ]] && command -v resolvectl >/dev/null 2>&1; then
+  up="$(resolvectl dns 2>/dev/null | awk -F': ' 'NF > 1 && $2 != "" {print $2}' | tr ' ' '\n' | awk 'NF && !seen[$0]++' | paste -sd ' ')"
+  [[ -n "$up" ]] && dns="$up (via systemd-resolved)"
+fi
 echo "Host:       $(hostname)"
 echo "OS:         ${PRETTY_NAME}"
+echo "Runs on:    $env"
 echo "Kernel:     $(uname -r)"
 echo "Uptime:     $(uptime -p 2>/dev/null)"
 echo "CPU / RAM:  $(nproc) vCPU / $(free -h | awk '/Mem:/ {print $3 " used of " $2}')"
 echo "Disk (/):   $(df -h / | awk 'NR==2 {print $3 " used of " $2 " (" $5 ")"}')"
 echo "IPv4:       $(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 ": " $4}' | paste -sd ' ')"
 echo "Gateway:    $(ip route show default 2>/dev/null | awk '{print $3; exit}')"
-echo "DNS:        $(awk '/^nameserver/ {print $2}' /etc/resolv.conf | paste -sd ' ')"
+echo "DNS:        $dns"
 echo
 echo "Try: speedtest-menu | speedtest-find <city> | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
 EOF
@@ -796,7 +911,7 @@ EOF
 #!/usr/bin/env bash
 # speedtest-menu - interactive Speedtest by Ookla: pick a city and a server
 # from menus and run the test, like on the website, without typing commands.
-# Installed by setup-sandbox.sh (Proxmox LXC Sandbox).
+# Installed by setup-sandbox.sh (Linux Sandbox).
 #
 #   speedtest-menu                 main menu
 #   speedtest-menu --city Milan    servers of one city (used by speedtest-<city>)
@@ -1046,7 +1161,7 @@ WHICH SERVER SHOULD I CHOOSE?
 TIPS
 - Run at least three tests, at different times of day, and compare.
 - Avoid using the network for other things during the test.
-- A container measures the whole path: host, bridge and router included.
+- A VM or container measures the whole path: host, virtual switch or bridge and router included.
   For the raw speed of your local network, use iperf3 instead.
 - Every result is saved in the history (main menu).
 EOF
@@ -1153,9 +1268,14 @@ log "DONE  total $(fmt_time $((SECONDS - SCRIPT_START)))"
 for t in "${STEP_TIMES[@]}"; do detail "$t"; done
 echo
 info "Finished: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%:z)')"
-info "Run 'sandbox-info' for an overview of the container."
-info "Tools guide: https://github.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/blob/main/docs/TOOLS.md"
+info "Run 'sandbox-info' for an overview of the system."
+info "Tools guide: https://github.com/KonjikiNoYami1991/Sandbox/blob/main/docs/TOOLS.md"
 info "Full log: $LOG_FILE"
 if [[ -f /var/run/reboot-required ]]; then
-  warn "A reboot is recommended (pct reboot <CTID> from the Proxmox host)."
+  if [[ "$ENV_KIND" == "container" ]]; then
+    warn "A restart of the container is recommended."
+    hint_lines reboot
+  else
+    warn "A reboot is recommended: run 'reboot'."
+  fi
 fi

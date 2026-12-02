@@ -2,7 +2,7 @@
 
 # 🧰 Tools guide
 
-**Practical commands for every tool installed by Proxmox LXC Sandbox.**
+**Practical commands for every tool installed by Linux Sandbox.**
 
 🇬🇧 **English** · 🇮🇹 [Italiano](TOOLS.it.md) · ⬅️ [Back to README](../README.md)
 
@@ -13,7 +13,7 @@
 > [!IMPORTANT]
 > Scan, sniff and stress-test **only networks and hosts you own or are allowed to test**. Tools like `nmap`, `hping3` and `tcpdump` are legitimate diagnostic tools, but using them against third parties may be illegal.
 
-In a Proxmox LXC container the network interface is usually called `eth0`. Replace `eth0`, `192.168.1.0/24` and the other example values with your own.
+The examples use `eth0`, the usual interface name in LXC and Docker containers. In a VM or on a physical machine it is often called `ens18`, `enp0s3` or similar: find yours with `ip -br a`. Replace `eth0`, `192.168.1.0/24` and the other example values with your own.
 
 ## 📑 Contents
 
@@ -81,7 +81,7 @@ Re-running the setup script updates `speedtest-menu` and regenerates the city co
 
 ### Ookla Speedtest CLI (`speedtest-ookla`)
 
-The official client from Ookla, the company behind speedtest.net. The script installs it as `speedtest-ookla`, so it does not clash with Debian's `speedtest-cli`.
+The official client from Ookla, the company behind speedtest.net. The script installs it as `speedtest-ookla`, so it does not clash with the distribution's `speedtest-cli`.
 
 **First run.** Ookla asks you to accept its license and privacy terms. Accept them once by passing both flags. The acceptance is then remembered for that user, so later runs don't ask again:
 
@@ -105,7 +105,7 @@ speedtest-ookla --accept-license --accept-gdpr
 | `speedtest-ookla -f csv --output-header` | CSV output with header, handy for spreadsheets |
 
 > [!NOTE]
-> Ookla's CLI keeps its settings in `~/.config/ookla` and crashes with `basic_string::_M_construct null not valid` when the `HOME` variable is not set, which can happen in a shell opened with `pct enter`. The `speedtest-ookla` command installed by the script sets `HOME` automatically. With an older installation, run it as `HOME=/root speedtest-ookla`, or re-run the setup script.
+> Ookla's CLI keeps its settings in `~/.config/ookla` and crashes with `basic_string::_M_construct null not valid` when the `HOME` variable is not set, which can happen in a shell opened from the host of a container (`pct enter`, `lxc-attach`). The `speedtest-ookla` command installed by the script sets `HOME` automatically. With an older installation, run it as `HOME=/root speedtest-ookla`, or re-run the setup script.
 
 Other formats for `-f`: `human-readable` (default), `csv`, `tsv`, `json`, `jsonl`, `json-pretty`.
 
@@ -131,7 +131,7 @@ for id in 7839 4302 27363; do speedtest-ookla -s "$id" -p no; done
 
 ### speedtest-cli
 
-The open-source Python client, from the Debian repositories. It is also available as `speedtest`, so on this sandbox `speedtest` is the Python client and `speedtest-ookla` is the official one.
+The open-source Python client, from the Debian/Ubuntu repositories. It is also available as `speedtest`, so on this sandbox `speedtest` is the Python client and `speedtest-ookla` is the official one.
 
 | Command | What it does |
 |---------|--------------|
@@ -237,7 +237,7 @@ For any other country or city, `speedtest-find` gives you the current list.
 
 ### iperf3
 
-Measures the raw throughput between two machines that you control, for example between two containers, between the sandbox and your NAS, or between two sites over a VPN. Unlike a speed test, it measures **your** network, not the internet.
+Measures the raw throughput between two machines that you control, for example between two VMs or containers, between the sandbox and your NAS, or between two sites over a VPN. Unlike a speed test, it measures **your** network, not the internet.
 
 On the receiving machine:
 
@@ -292,7 +292,7 @@ If you see `the server is busy running a test`, wait a moment or try another por
 | `ip neigh` | ARP/neighbour table |
 | `ip -s link show eth0` | Interface counters: bytes, packets, errors, drops |
 | `ifconfig` / `route -n` / `arp -n` / `netstat -rn` | Classic `net-tools` equivalents |
-| `ethtool eth0` | Link speed and duplex (often limited inside a container) |
+| `ethtool eth0` | Link speed and duplex (often limited inside a container; in a VM it shows the virtual NIC) |
 | `ipcalc 192.168.1.0/24` | Network, broadcast and host range of a subnet |
 | `sipcalc 192.168.1.0/24` | Same, with more detail; also supports IPv6 |
 | `curl -s ifconfig.me` | Your public IPv4 address |
@@ -338,7 +338,7 @@ If you see `the server is busy running a test`, wait a moment or try another por
 | `drill -D example.com` | DNSSEC-aware lookup (ldnsutils) |
 | `whois example.com` | Domain registration data |
 | `whois 8.8.8.8` | Owner of an IP address / network |
-| `cat /etc/resolv.conf` | DNS servers the container is using |
+| `cat /etc/resolv.conf` | DNS servers the system is using (with systemd-resolved, e.g. on Ubuntu, it shows `127.0.0.53`: use `resolvectl dns`) |
 
 Compare the response time of several resolvers:
 
@@ -382,7 +382,7 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `ngrep -d eth0 -q 'GET\|POST' port 80` | Search for text inside unencrypted packets |
 
 > [!TIP]
-> To analyse a capture with the graphical Wireshark on your PC, save it with `-w capture.pcap` and copy it out with `scp`, or with `pct pull <CTID> /root/capture.pcap capture.pcap` from the Proxmox host.
+> To analyse a capture with the graphical Wireshark on your PC, save it with `-w capture.pcap` and copy it out with `scp`, or from the host of a container: `pct pull <CTID> /root/capture.pcap capture.pcap` (Proxmox VE), `incus file pull <name>/root/capture.pcap .` (Incus), `docker cp <name>:/root/capture.pcap .` (Docker).
 
 ---
 
@@ -463,7 +463,7 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `strace -f -e trace=network curl -s example.com` | Network-related system calls of a command |
 | `journalctl -f` | System log, live |
 | `journalctl -u vnstat` | Log of a specific service |
-| `sandbox-info` | Overview of this container |
+| `sandbox-info` | Overview of this system (environment, OS, resources, network) |
 
 ---
 

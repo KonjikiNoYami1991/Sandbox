@@ -2,7 +2,7 @@
 
 # 🧰 Guida agli strumenti
 
-**Comandi pratici per ogni strumento installato da Proxmox LXC Sandbox.**
+**Comandi pratici per ogni strumento installato da Linux Sandbox.**
 
 🇬🇧 [English](TOOLS.md) · 🇮🇹 **Italiano** · ⬅️ [Torna al README](../README.it.md)
 
@@ -13,7 +13,7 @@
 > [!IMPORTANT]
 > Scansiona, intercetta e metti sotto stress **solo reti e host tuoi o che hai il permesso di testare**. Strumenti come `nmap`, `hping3` e `tcpdump` sono strumenti di diagnostica legittimi, ma usarli contro terzi può essere illegale.
 
-In un container LXC di Proxmox l'interfaccia di rete di solito si chiama `eth0`. Sostituisci `eth0`, `192.168.1.0/24` e gli altri valori di esempio con i tuoi.
+Gli esempi usano `eth0`, il nome abituale dell'interfaccia nei container LXC e Docker. In una VM o su una macchina fisica spesso si chiama `ens18`, `enp0s3` o simili: trova la tua con `ip -br a`. Sostituisci `eth0`, `192.168.1.0/24` e gli altri valori di esempio con i tuoi.
 
 ## 📑 Indice
 
@@ -81,7 +81,7 @@ Rilanciando lo script di setup, `speedtest-menu` viene aggiornato e i comandi de
 
 ### Ookla Speedtest CLI (`speedtest-ookla`)
 
-Il client ufficiale di Ookla, l'azienda di speedtest.net. Lo script lo installa come `speedtest-ookla`, così non va in conflitto con `speedtest-cli` di Debian.
+Il client ufficiale di Ookla, l'azienda di speedtest.net. Lo script lo installa come `speedtest-ookla`, così non va in conflitto con `speedtest-cli` della distribuzione.
 
 **Primo avvio.** Ookla chiede di accettare la licenza e l'informativa sulla privacy. Accettale una volta passando entrambe le opzioni. L'accettazione viene poi ricordata per quell'utente, quindi le volte successive non le chiede più:
 
@@ -105,7 +105,7 @@ speedtest-ookla --accept-license --accept-gdpr
 | `speedtest-ookla -f csv --output-header` | Output CSV con intestazione, comodo per i fogli di calcolo |
 
 > [!NOTE]
-> Il client di Ookla salva le sue impostazioni in `~/.config/ookla` e va in crash con `basic_string::_M_construct null not valid` se la variabile `HOME` non è impostata, cosa che può capitare in una shell aperta con `pct enter`. Il comando `speedtest-ookla` installato dallo script imposta `HOME` in automatico. Con un'installazione precedente, lancialo come `HOME=/root speedtest-ookla`, oppure rilancia lo script di setup.
+> Il client di Ookla salva le sue impostazioni in `~/.config/ookla` e va in crash con `basic_string::_M_construct null not valid` se la variabile `HOME` non è impostata, cosa che può capitare in una shell aperta dall'host di un container (`pct enter`, `lxc-attach`). Il comando `speedtest-ookla` installato dallo script imposta `HOME` in automatico. Con un'installazione precedente, lancialo come `HOME=/root speedtest-ookla`, oppure rilancia lo script di setup.
 
 Altri formati per `-f`: `human-readable` (predefinito), `csv`, `tsv`, `json`, `jsonl`, `json-pretty`.
 
@@ -131,7 +131,7 @@ for id in 7839 4302 27363; do speedtest-ookla -s "$id" -p no; done
 
 ### speedtest-cli
 
-Il client open source in Python, dai repository Debian. È disponibile anche come `speedtest`: in questa sandbox `speedtest` è il client Python e `speedtest-ookla` quello ufficiale.
+Il client open source in Python, dai repository Debian/Ubuntu. È disponibile anche come `speedtest`: in questa sandbox `speedtest` è il client Python e `speedtest-ookla` quello ufficiale.
 
 | Comando | Cosa fa |
 |---------|---------|
@@ -237,7 +237,7 @@ Per qualsiasi altro paese o città, `speedtest-find` ti dà l'elenco aggiornato.
 
 ### iperf3
 
-Misura la banda effettiva tra due macchine che controlli tu, ad esempio tra due container, tra la sandbox e il NAS, o tra due sedi collegate in VPN. A differenza di uno speedtest, misura **la tua** rete, non internet.
+Misura la banda effettiva tra due macchine che controlli tu, ad esempio tra due VM o container, tra la sandbox e il NAS, o tra due sedi collegate in VPN. A differenza di uno speedtest, misura **la tua** rete, non internet.
 
 Sulla macchina che riceve:
 
@@ -292,7 +292,7 @@ Se compare `the server is busy running a test`, aspetta un momento o prova un'al
 | `ip neigh` | Tabella ARP / vicini |
 | `ip -s link show eth0` | Contatori dell'interfaccia: byte, pacchetti, errori, scarti |
 | `ifconfig` / `route -n` / `arp -n` / `netstat -rn` | Gli equivalenti classici di `net-tools` |
-| `ethtool eth0` | Velocità e duplex del collegamento (spesso limitato dentro un container) |
+| `ethtool eth0` | Velocità e duplex del collegamento (spesso limitato dentro un container; in una VM mostra la scheda virtuale) |
 | `ipcalc 192.168.1.0/24` | Rete, broadcast e intervallo di host di una sottorete |
 | `sipcalc 192.168.1.0/24` | Lo stesso, più dettagliato; supporta anche IPv6 |
 | `curl -s ifconfig.me` | Il tuo indirizzo IPv4 pubblico |
@@ -338,7 +338,7 @@ Se compare `the server is busy running a test`, aspetta un momento o prova un'al
 | `drill -D example.com` | Interrogazione con DNSSEC (ldnsutils) |
 | `whois example.com` | Dati di registrazione del dominio |
 | `whois 8.8.8.8` | A chi appartiene un indirizzo IP / una rete |
-| `cat /etc/resolv.conf` | I server DNS usati dal container |
+| `cat /etc/resolv.conf` | I server DNS usati dal sistema (con systemd-resolved, es. su Ubuntu, mostra `127.0.0.53`: usa `resolvectl dns`) |
 
 Confronta il tempo di risposta di più resolver:
 
@@ -382,7 +382,7 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `ngrep -d eth0 -q 'GET\|POST' port 80` | Cerca del testo dentro i pacchetti non cifrati |
 
 > [!TIP]
-> Per analizzare una cattura con Wireshark grafico sul tuo PC, salvala con `-w cattura.pcap` e copiala fuori con `scp`, oppure dall'host Proxmox con `pct pull <CTID> /root/cattura.pcap cattura.pcap`.
+> Per analizzare una cattura con Wireshark grafico sul tuo PC, salvala con `-w cattura.pcap` e copiala fuori con `scp`, oppure dall'host di un container: `pct pull <CTID> /root/cattura.pcap cattura.pcap` (Proxmox VE), `incus file pull <nome>/root/cattura.pcap .` (Incus), `docker cp <nome>:/root/cattura.pcap .` (Docker).
 
 ---
 
@@ -463,7 +463,7 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `strace -f -e trace=network curl -s example.com` | Chiamate di sistema di rete di un comando |
 | `journalctl -f` | Log di sistema, in diretta |
 | `journalctl -u vnstat` | Log di un servizio preciso |
-| `sandbox-info` | Riepilogo di questo container |
+| `sandbox-info` | Riepilogo di questo sistema (ambiente, OS, risorse, rete) |
 
 ---
 

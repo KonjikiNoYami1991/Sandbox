@@ -1,11 +1,13 @@
 <div align="center">
 
-# 🧪 Proxmox LXC Sandbox
+# 🧪 Linux Sandbox
 
-**Da container Debian vuoto a sandbox di rete e diagnostica, con un solo comando.**
+**Da Debian o Ubuntu appena installato a sandbox di rete e diagnostica, con un solo comando. VM, container o macchina fisica.**
 
 ![Debian](https://img.shields.io/badge/Debian-12%20%7C%2013-A81D33?logo=debian&logoColor=white)
-![Proxmox VE](https://img.shields.io/badge/Proxmox%20VE-LXC-E57000?logo=proxmox&logoColor=white)
+![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
+![VM](https://img.shields.io/badge/VM-qualsiasi%20hypervisor-informational)
+![LXC](https://img.shields.io/badge/LXC-Proxmox%20%7C%20LXD%20%7C%20Incus-E57000?logo=linuxcontainers&logoColor=white)
 ![Bash](https://img.shields.io/badge/Bash-script-4EAA25?logo=gnubash&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -15,9 +17,11 @@
 
 ---
 
-Uno script bash che prende un **container LXC Debian appena creato su Proxmox VE** e lo trasforma in una **sandbox** pronta all'uso. Dentro trovi strumenti di rete, test di banda, diagnostica di sistema e le utility da riga di comando di tutti i giorni.
+Uno script bash che prende un **sistema Debian o Ubuntu appena installato** e lo trasforma in una **sandbox** pronta all'uso. Dentro trovi strumenti di rete, test di banda, diagnostica di sistema e le utility da riga di comando di tutti i giorni.
 
-Il container lo crei tu, come preferisci: lo script pensa solo a quello che c'è dentro.
+Non importa dove gira il sistema: una **macchina virtuale** (Proxmox VE, VMware, Hyper-V, VirtualBox, KVM/libvirt, qualsiasi cloud), un **container LXC** (Proxmox VE, LXD, Incus, LXC puro), **WSL**, un container **Docker/Podman** o una **macchina fisica**. Lo script riconosce da solo l'ambiente e adatta a quello i suoi suggerimenti (ad esempio come aggiungere memoria o spazio su disco).
+
+La macchina o il container li crei tu, come preferisci: lo script pensa solo a quello che c'è dentro.
 
 ## 📑 Indice
 
@@ -32,15 +36,16 @@ Il container lo crei tu, come preferisci: lo script pensa solo a quello che c'è
 - [Cosa vedi durante l'esecuzione](#-cosa-vedi-durante-lesecuzione)
 - [Primi passi nella sandbox](#-primi-passi-nella-sandbox)
 - [Guida agli strumenti](docs/TOOLS.it.md) 📖
-- [Note su LXC](#-note-su-lxc)
+- [Note sugli ambienti](#-note-sugli-ambienti)
 - [Risoluzione problemi](#-risoluzione-problemi)
 - [Licenza](#-licenza)
 
 ## ✨ Caratteristiche
 
-- 🚀 **Un comando e via**: lo scarichi e lo lanci direttamente dalla shell del container.
+- 🚀 **Un comando e via**: lo scarichi e lo lanci direttamente dalla shell del sistema.
+- 🌍 **Gira ovunque**: VM, container LXC, WSL, Docker o macchina fisica, su Debian e Ubuntu; l'ambiente viene riconosciuto in automatico.
 - 🧩 **Modulare**: i pacchetti sono divisi in gruppi; installi solo quelli che ti servono.
-- 🛡️ **Tollerante**: se un pacchetto non esiste nella tua versione di Debian, viene saltato con un avviso e l'installazione prosegue.
+- 🛡️ **Tollerante**: se un pacchetto non esiste nella tua versione di Debian o Ubuntu, viene saltato con un avviso e l'installazione prosegue.
 - 🔁 **Rilanciabile**: puoi eseguirlo più volte senza effetti collaterali, ad esempio per aggiungere un gruppo in un secondo momento.
 - 🪶 **Leggero**: niente Docker, niente servizi esposti in rete, installazione con `--no-install-recommends`.
 - 👀 **Mostra sempre cosa sta facendo**: riga di avanzamento live con spinner, percentuale, tempo trascorso e pacchetto in lavorazione; `-v` per l'output completo di apt.
@@ -52,26 +57,33 @@ Il container lo crei tu, come preferisci: lo script pensa solo a quello che c'è
 
 | Requisito | Dettaglio |
 |-----------|-----------|
-| Sistema | Debian 12 (bookworm) o Debian 13 (trixie) |
-| Ambiente | Container LXC su Proxmox VE (privilegiato o non privilegiato) |
-| Utente | `root` |
+| Sistema | Debian 12 (bookworm), Debian 13 (trixie), Ubuntu 22.04, 24.04 o 26.04 LTS. Le derivate (es. Linux Mint, Pop!_OS, Raspberry Pi OS) di solito funzionano, con un avviso |
+| Ambiente | Qualsiasi: macchina virtuale (qualsiasi hypervisor o cloud), container LXC/LXD/Incus (privilegiato o non privilegiato), WSL 2, container Docker/Podman, macchina fisica |
+| Utente | `root` (o `sudo`) |
 | Rete | Accesso a internet per scaricare i pacchetti |
 | Risorse | 1 vCPU · RAM: 1 GB minimo, **2 GB consigliati** (più un po' di swap) · disco: 4 GB minimo, **8 GB consigliati** |
 
 ## ⚡ Installazione rapida
 
-Apri la shell del container come `root` (con `pct enter <CTID>` dall'host o dalla console di Proxmox) e lancia:
+Apri una shell di `root` sul sistema e lancia il comando qui sotto. Come ottenere la shell dipende da dove gira:
+
+| Dove | Shell di root |
+|------|---------------|
+| VM, macchina fisica, WSL | accedi (console o `ssh`), poi `sudo -i` (o `su -`) |
+| Container LXC su Proxmox VE | `pct enter <CTID>` dall'host, o la console di Proxmox |
+| Container LXD / Incus | `incus exec <nome> -- bash` (LXD: `lxc exec <nome> -- bash`) |
+| Container Docker / Podman | `docker exec -it <nome> bash` |
 
 ```bash
-apt-get update && apt-get install -y curl && bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh)
+apt-get update && apt-get install -y curl && bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh)
 ```
 
-Il comando installa `curl` (nei template Debian minimali può mancare), scarica lo script e lo avvia. Prima di installare qualsiasi cosa, lo script ti mostra i gruppi scelti e chiede conferma.
+Il comando installa `curl` (nelle immagini e nei template minimali può mancare), scarica lo script e lo avvia. Prima di installare qualsiasi cosa, lo script ti mostra i gruppi scelti e chiede conferma.
 
 Per un'installazione completamente automatica, aggiungi le opzioni in fondo:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh) -y --timezone Europe/Rome
+bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh) -y --timezone Europe/Rome
 ```
 
 > [!TIP]
@@ -85,7 +97,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LX
 Le opzioni vanno passate dopo `-s --`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh | bash -s -- -y
+curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh | bash -s -- -y
 ```
 
 </details>
@@ -94,7 +106,7 @@ curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandb
 <summary><b>Scaricare, controllare e lanciare</b></summary>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh -o setup-sandbox.sh
+curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh -o setup-sandbox.sh
 ```
 
 ```bash
@@ -108,9 +120,24 @@ chmod +x setup-sandbox.sh && ./setup-sandbox.sh
 </details>
 
 <details>
-<summary><b>Dall'host Proxmox, senza entrare nel container</b></summary>
+<summary><b>Da utente normale con <code>sudo</code></b></summary>
 
-Scarica lo script sull'host, poi copialo nel container ed eseguilo (sostituisci `<CTID>` con l'ID del container):
+```bash
+curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh -o setup-sandbox.sh
+```
+
+```bash
+sudo bash setup-sandbox.sh
+```
+
+</details>
+
+<details>
+<summary><b>Dall'host, senza entrare nel container</b></summary>
+
+Scarica lo script sull'host, poi copialo nel container ed eseguilo.
+
+Proxmox VE (sostituisci `<CTID>` con l'ID del container):
 
 ```bash
 pct push <CTID> setup-sandbox.sh /root/setup-sandbox.sh --perms 755
@@ -119,6 +146,41 @@ pct push <CTID> setup-sandbox.sh /root/setup-sandbox.sh --perms 755
 ```bash
 pct exec <CTID> -- /root/setup-sandbox.sh -y
 ```
+
+LXD / Incus (sostituisci `<nome>` con il nome del container; con LXD usa `lxc` al posto di `incus`):
+
+```bash
+incus file push setup-sandbox.sh <nome>/root/setup-sandbox.sh --mode 755
+```
+
+```bash
+incus exec <nome> -- /root/setup-sandbox.sh -y
+```
+
+Docker / Podman:
+
+```bash
+docker cp setup-sandbox.sh <nome>:/root/setup-sandbox.sh
+```
+
+```bash
+docker exec <nome> bash /root/setup-sandbox.sh -y
+```
+
+</details>
+
+<details>
+<summary><b>Su una VM nuova, con cloud-init</b></summary>
+
+Sulle immagini cloud (e sulle VM di Proxmox VE con cloud-init), lo script può partire al primo avvio. Aggiungi questo allo `user-data`:
+
+```yaml
+#cloud-config
+runcmd:
+  - [bash, -c, "curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh | bash -s -- -y"]
+```
+
+L'output finisce in `/var/log/cloud-init-output.log`, il log completo in `/var/log/setup-sandbox.log`.
 
 </details>
 
@@ -130,11 +192,11 @@ apt-get update && apt-get install -y git
 ```
 
 ```bash
-git clone https://github.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox.git
+git clone https://github.com/KonjikiNoYami1991/Sandbox.git
 ```
 
 ```bash
-cd Proxmox-LXC-Sandbox && ./setup-sandbox.sh
+cd Sandbox && ./setup-sandbox.sh
 ```
 
 </details>
@@ -144,7 +206,7 @@ cd Proxmox-LXC-Sandbox && ./setup-sandbox.sh
 Per aggiornare tutto (script, `speedtest-menu`, comandi delle città, comandi di supporto), rilancia il comando d'installazione. I pacchetti già installati vengono saltati, quindi ci mette pochi secondi:
 
 ```bash
-bash <(curl -fsSL "https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh?nocache=$(date +%s)") -y --skip-upgrade
+bash <(curl -fsSL "https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh?nocache=$(date +%s)") -y --skip-upgrade
 ```
 
 La parte `?nocache=...` evita di ricevere una copia tenuta in cache da GitHub, fino a 5 minuti dopo un aggiornamento. La prima riga dell'output mostra la versione in esecuzione.
@@ -163,12 +225,12 @@ La parte `?nocache=...` evita di ricevere una copia tenuta in cache da GitHub, f
 
 Oltre ai pacchetti, lo script:
 
-- 📶 installa il **client ufficiale Ookla Speedtest** come `speedtest-ookla`, in `/usr/local/bin`. Il nome diverso evita il conflitto con `speedtest-cli` di Debian, così hai entrambi;
+- 📶 installa il **client ufficiale Ookla Speedtest** come `speedtest-ookla`, in `/usr/local/bin`. Il nome diverso evita il conflitto con `speedtest-cli` della distribuzione, così hai entrambi;
 - 🎛️ aggiunge **`speedtest-menu`**, uno speedtest interattivo: scegli zona, città e server dai menu, senza scrivere, come sul sito. Ogni città principale ha anche un suo comando, es. `speedtest-milan`, `speedtest-frankfurt`, `speedtest-new-york`;
 - 🔎 aggiunge il comando **`speedtest-find`**, che cerca i server Speedtest in qualsiasi città o paese, es. `speedtest-find Frankfurt`;
-- 🧾 aggiunge il comando **`sandbox-info`**, che riassume OS, risorse, indirizzi IP, gateway e DNS del container;
-- 📊 avvia **vnStat**, che comincia a raccogliere le statistiche del traffico di rete;
-- 🏠 fa in modo che ogni nuova shell abbia la variabile `HOME` impostata (vedi [Note su LXC](#-note-su-lxc));
+- 🧾 aggiunge il comando **`sandbox-info`**, che riassume ambiente (VM, container, WSL o macchina fisica), OS, risorse, indirizzi IP, gateway e DNS;
+- 📊 avvia **vnStat**, che comincia a raccogliere le statistiche del traffico di rete (dove gira systemd);
+- 🏠 fa in modo che ogni nuova shell abbia la variabile `HOME` impostata (vedi [Note sugli ambienti](#-note-sugli-ambienti));
 - 🌐 genera il locale `en_US.UTF-8`, se manca, senza toccare quello già configurato.
 
 > [!NOTE]
@@ -237,19 +299,19 @@ Alla fine stampa un riepilogo con la durata di ogni fase.
 **Fuso orario.** Data e ora usano il tuo fuso orario reale:
 
 - con `--timezone Europe/Rome` usa quel fuso, e lo imposta anche nel sistema;
-- senza opzioni, se il container è ancora in UTC (come i template appena creati), il fuso viene rilevato dal tuo IP pubblico tramite `ipinfo.io`, con `ipapi.co` come riserva, e impostato nel sistema;
+- senza opzioni, se il sistema è ancora in UTC (come i template e le immagini cloud appena creati), il fuso viene rilevato dal tuo IP pubblico tramite `ipinfo.io`, con `ipapi.co` come riserva, e impostato nel sistema;
 - con `--keep-timezone` resta il fuso del sistema e non viene contattato nessun servizio esterno.
 
 > [!NOTE]
-> Il rilevamento automatico invia una richiesta dal container a `ipinfo.io` (o `ipapi.co`), che vedono il tuo indirizzo IP pubblico. Se preferisci evitarlo, usa `--timezone` o `--keep-timezone`.
+> Il rilevamento automatico invia una richiesta dal sistema a `ipinfo.io` (o `ipapi.co`), che vedono il tuo indirizzo IP pubblico. Se preferisci evitarlo, usa `--timezone` o `--keep-timezone`.
 
-**Senza terminale** (ad esempio con `pct exec`), la riga di avanzamento è sostituita da una riga di stato ogni 15 secondi.
+**Senza terminale** (ad esempio con `pct exec`, `docker exec` senza `-t`, o cloud-init), la riga di avanzamento è sostituita da una riga di stato ogni 15 secondi.
 
 ## 🏁 Primi passi nella sandbox
 
 | Comando | Cosa fa |
 |---------|---------|
-| `sandbox-info` | Riepilogo del container |
+| `sandbox-info` | Riepilogo del sistema: ambiente, OS, risorse, rete |
 | `speedtest-menu` | Speedtest interattivo: scegli città e server dai menu |
 | `speedtest-milan` | Server di Milano, pronti per il test (un comando per ogni città principale) |
 | `speedtest-ookla` | Test di velocità con il client ufficiale Ookla |
@@ -265,32 +327,72 @@ Alla fine stampa un riepilogo con la durata di ogni fase.
 
 📖 Per tutti gli strumenti, con comandi pratici, server per gli speedtest e server iperf3 pubblici, vedi la **[Guida agli strumenti](docs/TOOLS.it.md)**.
 
-## 🐧 Note su LXC
+## 🐧 Note sugli ambienti
+
+L'installazione è la stessa ovunque; cambia quello che gli strumenti riescono a vedere.
+
+**Macchine virtuali** (Proxmox VE, VMware, Hyper-V, VirtualBox, KVM, cloud)
+
+- La VM ha un kernel tutto suo, quindi ogni strumento funziona al completo, compresi `iotop`, `ethtool` e `lspci`. L'hardware che vedono è quello virtuale: `ethtool` mostra la velocità della scheda di rete virtuale (es. `virtio_net`), non del collegamento fisico.
+- Su Ubuntu l'interfaccia di rete di solito si chiama `ens18`, `enp0s3` o simili, non `eth0`: controlla con `ip -br a`.
+- **Snapshot**: fanne uno prima di sperimentare, dall'hypervisor (Proxmox VE: `qm snapshot <VMID> pulito`, ripristino con `qm rollback <VMID> pulito`).
+
+**Container LXC** (Proxmox VE, LXD, Incus)
 
 - **Container non privilegiati**: gli strumenti di rete (`ping`, `tcpdump`, `nmap`, `tshark`) lavorano all'interno del namespace di rete del container. Gli strumenti che leggono l'hardware o il kernel dell'host, come `iotop`, `lspci` o alcune opzioni di `ethtool`, possono mostrare dati parziali o restituire errori: è un limite del container, non dello script.
-- **`HOME` in `pct enter`**: una shell aperta con `pct enter` dall'host Proxmox può partire senza la variabile `HOME`. I programmi che salvano le impostazioni nella cartella home allora si comportano male: il client di Ookla, ad esempio, va in crash con `basic_string::_M_construct null not valid`. Lo script risolve in modo permanente: aggiunge `/etc/profile.d/sandbox-home.sh` per le shell di login e un blocco contrassegnato in fondo a `/etc/bash.bashrc` per le shell interattive. Entrambi impostano `HOME` solo se manca, prendendola dalla configurazione dell'utente (`/root` per root). La modifica vale dalla prossima shell che apri. Per annullarla, elimina quel file e il blocco tra i marcatori `proxmox-lxc-sandbox: HOME`.
+- **Snapshot**: Proxmox VE: `pct snapshot <CTID> pulito` e `pct rollback <CTID> pulito`; Incus: `incus snapshot create <nome> pulito` e `incus snapshot restore <nome> pulito`.
+
+**Docker / Podman**
+
+- Di solito le immagini girano senza systemd: vnStat viene installato ma il suo servizio non parte (avvialo a mano con `vnstatd -d` se ti serve).
+- Gli strumenti che usano socket raw (`ping`, `tcpdump`, `nmap -sS`, `arp-scan`) hanno bisogno dei permessi giusti: avvia il container con `--cap-add=NET_RAW --cap-add=NET_ADMIN`, oppure con `--network host` per vedere la rete dell'host.
+- Le modifiche si perdono quando il container viene ricreato: salvalo come immagine (`docker commit`) se vuoi tenerti la sandbox.
+
+**WSL 2**
+
+- Di default WSL sta dietro un NAT virtuale: scansioni e catture vedono la rete di WSL, non la tua LAN. Con il [networking mirrored](https://learn.microsoft.com/it-it/windows/wsl/networking#mirrored-mode-networking) (`networkingMode=mirrored` in `.wslconfig`) condivide le interfacce di Windows.
+
+**Ovunque**
+
+- **`HOME` mancante**: una shell aperta dall'host di un container (`pct enter`, `lxc-attach`, alcune configurazioni di `docker exec`) può partire senza la variabile `HOME`. I programmi che salvano le impostazioni nella cartella home allora si comportano male: il client di Ookla, ad esempio, va in crash con `basic_string::_M_construct null not valid`. Lo script risolve in modo permanente: aggiunge `/etc/profile.d/sandbox-home.sh` per le shell di login e un blocco contrassegnato in fondo a `/etc/bash.bashrc` per le shell interattive. Entrambi impostano `HOME` solo se manca, prendendola dalla configurazione dell'utente (`/root` per root). La modifica vale dalla prossima shell che apri, e non fa nulla dove `HOME` è già impostata. Per annullarla, elimina quel file e il blocco tra i marcatori `sandbox: HOME` (`proxmox-lxc-sandbox: HOME` nelle versioni precedenti alla 1.5.0, sostituito in automatico quando aggiorni).
 - **iperf3**: per misurare la banda serve un server iperf3 dall'altra parte del collegamento, avviato con `iperf3 -s`.
-- **Snapshot**: prima di sperimentare, fai uno snapshot del container dall'host con `pct snapshot <CTID> pulito`, così torni indietro in un attimo con `pct rollback <CTID> pulito`.
 
 ## 🩺 Risoluzione problemi
 
 <details>
 <summary><b>Compare <code>[WARN] Not available on this release, skipped: ...</code></b></summary>
 
-Alcuni pacchetti non esistono nella tua versione di Debian, oppure hanno cambiato nome. Lo script li salta e completa il resto dell'installazione. Se ti serve un pacchetto equivalente, aggiungilo con `EXTRA_PACKAGES`.
+Alcuni pacchetti non esistono nella tua versione di Debian o Ubuntu, oppure hanno cambiato nome. Lo script li salta e completa il resto dell'installazione. Se ti serve un pacchetto equivalente, aggiungilo con `EXTRA_PACKAGES`.
+
+Su **Ubuntu** molti di questi strumenti stanno nel repository `universe`. Se vengono saltati tanti pacchetti, abilitalo e rilancia lo script:
+
+```bash
+add-apt-repository -y universe
+```
 
 </details>
 
 <details>
 <summary><b>Memoria esaurita: <code>killed</code>, exit code 137, <code>unexpected end of file or stream</code></b></summary>
 
-Estrarre pacchetti grandi, come `libwireshark` (oltre 130 MB), può esaurire la memoria di un container piccolo. Il kernel allora termina il processo: la fase fallisce con exit code **137**, e dpkg può segnalare `unexpected end of file or stream`, perché il decompressore è stato ucciso a metà. Lo script lo riconosce, si ferma e mostra il comando per risolvere. Dai più memoria al container dall'host Proxmox (non serve riavviarlo), poi rilancia lo script: completerà da solo l'installazione interrotta.
+Estrarre pacchetti grandi, come `libwireshark` (oltre 130 MB), può esaurire la memoria di una VM o di un container piccoli. Il kernel allora termina il processo: la fase fallisce con exit code **137**, e dpkg può segnalare `unexpected end of file or stream`, perché il decompressore è stato ucciso a metà. Lo script lo riconosce, si ferma e mostra i comandi per risolvere **adatti all'ambiente che ha rilevato**. Aggiungi memoria, poi rilancia lo script: completerà da solo l'installazione interrotta.
+
+| Dove | Come aggiungere memoria |
+|------|-------------------------|
+| LXC su Proxmox VE | sull'host: `pct set <CTID> --memory 2048 --swap 1024` (senza riavvio) |
+| VM su Proxmox VE | sull'host: `qm set <VMID> --memory 2048`, poi riavvia la VM (oppure aggiungi swap dentro la VM) |
+| LXD / Incus | sull'host: `incus config set <nome> limits.memory 2GiB` |
+| Altre VM | aumenta la RAM nelle impostazioni dell'hypervisor, oppure aggiungi swap dentro la VM (sotto) |
+| Docker / Podman | ricrea il container con `--memory 2g --memory-swap 3g` |
+| WSL 2 | in `%UserProfile%\.wslconfig`, sotto `[wsl2]`: `memory=4GB` e `swap=2GB`, poi `wsl --shutdown` |
+
+Aggiungere 1 GB di swap dentro una VM o una macchina fisica (su ext4; non nei container):
 
 ```bash
-pct set <CTID> --memory 2048 --swap 1024
+fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 ```
 
-Per confermare che sia stato l'OOM killer, sull'host Proxmox:
+Per confermare che sia stato l'OOM killer, guarda il log del kernel (dentro la VM, oppure sull'host per un container):
 
 ```bash
 journalctl -k --since "1 hour ago" | grep -iE 'oom|killed process'
@@ -301,10 +403,26 @@ journalctl -k --since "1 hour ago" | grep -iE 'oom|killed process'
 <details>
 <summary><b>Spazio su disco insufficiente / <code>No space left on device</code></b></summary>
 
-Prima di installare, lo script confronta lo spazio richiesto da apt con quello libero e si ferma se non basta. Se vedi `error processing archive ... (--unpack)` o `No space left on device`, il disco del container è pieno. Controlla con `df -h /`, poi ingrandisci il disco dall'host Proxmox e rilancia lo script:
+Prima di installare, lo script confronta lo spazio richiesto da apt con quello libero e si ferma se non basta. Se vedi `error processing archive ... (--unpack)` o `No space left on device`, il disco è pieno. Controlla con `df -h /`, recupera spazio, poi rilancia lo script:
+
+| Dove | Come ingrandire il disco |
+|------|--------------------------|
+| LXC su Proxmox VE | sull'host: `pct resize <CTID> rootfs +4G` (immediato) |
+| VM su Proxmox VE | sull'host: `qm resize <VMID> scsi0 +4G`, poi dentro la VM allarga partizione e filesystem |
+| LXD / Incus | sull'host: `incus config device override <nome> root size=16GiB` |
+| Altre VM | ingrandisci il disco virtuale nell'hypervisor, poi dentro la VM allarga partizione e filesystem |
+| Docker / Podman | libera spazio sull'host, es. `docker system prune` |
+
+Allargare partizione e filesystem dentro una VM (controlla i nomi dei dispositivi con `lsblk`; `growpart` è nel pacchetto `cloud-guest-utils`):
 
 ```bash
-pct resize <CTID> rootfs +4G
+growpart /dev/sda 1 && resize2fs /dev/sda1
+```
+
+Con LVM (il default di Ubuntu Server) allarga invece il volume logico e il suo filesystem in un colpo solo:
+
+```bash
+lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
 ```
 
 </details>
@@ -318,7 +436,7 @@ Lo script mostra le righe di errore di apt subito sotto la riga `[FAIL]`. Se un'
 tail -n 50 /var/log/setup-sandbox.log
 ```
 
-La causa più frequente è un problema di rete o di DNS nel container. Verifica con `ping -c 3 deb.debian.org`.
+La causa più frequente è un problema di rete o di DNS. Verifica con `ping -c 3 deb.debian.org` (su Ubuntu: `ping -c 3 archive.ubuntu.com`).
 
 </details>
 
@@ -332,7 +450,7 @@ Il resto dell'installazione prosegue comunque e `speedtest-cli` resta disponibil
 <details>
 <summary><b>Sembra bloccato</b></summary>
 
-Guarda la riga di avanzamento: se il contatore del tempo va avanti, lo script sta lavorando. Alcune fasi, come l'aggiornamento del sistema su un container appena creato, possono richiedere diversi minuti. Per vedere esattamente cosa sta facendo apt, lancialo con `-v`, oppure segui il log da una seconda shell:
+Guarda la riga di avanzamento: se il contatore del tempo va avanti, lo script sta lavorando. Alcune fasi, come l'aggiornamento del sistema su un sistema appena installato, possono richiedere diversi minuti. Per vedere esattamente cosa sta facendo apt, lancialo con `-v`, oppure segui il log da una seconda shell:
 
 ```bash
 tail -f /var/log/setup-sandbox.log
