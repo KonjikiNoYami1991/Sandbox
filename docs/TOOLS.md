@@ -142,15 +142,16 @@ speedtest-ookla -L
 speedtest-find Milan
 ```
 
-**Italy (examples).** The IDs below come from tests published by users on the Italian forum FibraClick, not from an official Ookla list. Some may not be reachable from every network.
+**Italy (examples).** The IDs below come from tests published by users on the Italian forum FibraClick, not from an official Ookla list. Some may not be reachable from every network. The ones marked ✓ were confirmed with `speedtest-find Milan` on 2 December 2026.
 
 | City | Provider | ID |
 |------|----------|----|
-| Milan | Fastweb | `7839` |
-| Milan | Vodafone | `4302` |
+| Milan | TIM ✓ | `3667` |
+| Milan | Fastweb ✓ | `7839` |
+| Milan | Vodafone ✓ | `4302` |
 | Milan | Wind Tre | `27363` |
 | Milan | CWNET (CPN) | `1434` |
-| Milan | Iliad | `65035` |
+| Milan | Iliad ✓ | `65035` |
 | Milan | Sky Wifi | `50954` |
 | Milan | PVDataNet | `42070` |
 | Rome | Wind Tre | `29317` |

@@ -142,15 +142,16 @@ speedtest-ookla -L
 speedtest-find Milan
 ```
 
-**Italia (esempi).** Gli ID qui sotto vengono da test pubblicati dagli utenti sul forum FibraClick, non da un elenco ufficiale di Ookla. Alcuni potrebbero non essere raggiungibili da tutte le reti.
+**Italia (esempi).** Gli ID qui sotto vengono da test pubblicati dagli utenti sul forum FibraClick, non da un elenco ufficiale di Ookla. Alcuni potrebbero non essere raggiungibili da tutte le reti. Quelli segnati con ✓ sono stati confermati con `speedtest-find Milan` il 2 dicembre 2026.
 
 | Città | Provider | ID |
 |-------|----------|----|
-| Milano | Fastweb | `7839` |
-| Milano | Vodafone | `4302` |
+| Milano | TIM ✓ | `3667` |
+| Milano | Fastweb ✓ | `7839` |
+| Milano | Vodafone ✓ | `4302` |
 | Milano | Wind Tre | `27363` |
 | Milano | CWNET (CPN) | `1434` |
-| Milano | Iliad | `65035` |
+| Milano | Iliad ✓ | `65035` |
 | Milano | Sky Wifi | `50954` |
 | Milano | PVDataNet | `42070` |
 | Roma | Wind Tre | `29317` |
