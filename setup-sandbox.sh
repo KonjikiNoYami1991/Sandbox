@@ -1,37 +1,81 @@
 #!/usr/bin/env bash
 #
 # setup-sandbox.sh
-# Turns a fresh Debian or Ubuntu system into a general-purpose sandbox with
-# networking, diagnostics and everyday CLI tools. It works the same way on a
-# virtual machine (any hypervisor or cloud), an LXC/LXD/Incus container
-# (Proxmox VE included), WSL, a Docker/Podman container or bare metal.
+# Turns a fresh Linux system into a general-purpose sandbox with networking,
+# diagnostics and everyday CLI tools. It works the same way on a virtual
+# machine (any hypervisor or cloud), an LXC/LXD/Incus container (Proxmox VE
+# included), WSL, a Docker/Podman container or bare metal.
 #
-# Supported: Debian 12 (bookworm), Debian 13 (trixie), Ubuntu 22.04/24.04/26.04.
-# Other Debian/Ubuntu derivatives usually work too. Run as root.
+# Supported distributions and package managers:
+#   Debian 12/13, Ubuntu 22.04/24.04/26.04  (apt)
+#   Fedora 44/45                            (dnf)
+#   Arch Linux                              (pacman)
+#   Alpine Linux 3.24                       (apk; install bash first)
+# Their derivatives usually work too, with a warning. Run as root.
 # Run with --help for the available options.
 #
 # Licensed under the MIT License. See LICENSE.
 
+# This script needs bash (Alpine ships only BusyBox sh by default)
+if [ -z "${BASH_VERSION:-}" ]; then
+  echo "This script needs bash. On Alpine: apk add bash, then run it with bash." >&2
+  exit 1
+fi
+
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.5.0"
+SCRIPT_VERSION="1.6.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
 
 # --------------------------------------------------------------------------
-# Package groups
+# Package groups, one list per package manager (same tools, different names).
 # Packages missing from the current release are skipped with a warning.
+# Names checked against the official repositories of Debian/Ubuntu, Fedora 45,
+# Arch Linux (core, extra) and Alpine 3.24 (main, community).
 # --------------------------------------------------------------------------
-declare -A GROUPS_PKGS=(
-  [base]="ca-certificates gnupg apt-transport-https lsb-release locales tzdata sudo bash-completion less man-db file bc whiptail"
-  [network]="net-tools iproute2 iputils-ping iputils-tracepath iputils-arping traceroute mtr-tiny bind9-dnsutils ldnsutils whois netcat-openbsd socat telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping hping3 ngrep"
-  [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
-  [web]="curl wget httpie aria2 openssl openssh-client lftp"
-  [system]="htop btop atop sysstat lsof strace psmisc procps pciutils usbutils iotop ncdu tree"
-  [tools]="vim nano tmux screen git jq rsync zip unzip p7zip-full xz-utils zstd"
-  [dev]="python3 python3-pip python3-venv build-essential"
-)
+declare -A GROUPS_PKGS=()
+set_groups() {
+  case "$1" in
+    apt) GROUPS_PKGS=(
+      [base]="ca-certificates gnupg apt-transport-https lsb-release locales tzdata sudo bash-completion less man-db file bc whiptail"
+      [network]="net-tools iproute2 iputils-ping iputils-tracepath iputils-arping traceroute mtr-tiny bind9-dnsutils ldnsutils whois netcat-openbsd socat telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping hping3 ngrep"
+      [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
+      [web]="curl wget httpie aria2 openssl openssh-client lftp"
+      [system]="htop btop atop sysstat lsof strace psmisc procps pciutils usbutils iotop ncdu tree"
+      [tools]="vim nano tmux screen git jq rsync zip unzip p7zip-full xz-utils zstd"
+      [dev]="python3 python3-pip python3-venv build-essential"
+    ) ;;
+    dnf) GROUPS_PKGS=(
+      [base]="ca-certificates gnupg2 glibc-langpack-en tzdata sudo bash-completion less man-db file bc newt which"
+      [network]="net-tools iproute iputils traceroute mtr bind-utils ldns-utils whois netcat socat telnet ethtool ipcalc sipcalc nmap tcpdump wireshark-cli arp-scan fping hping3 ngrep"
+      [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
+      [web]="curl wget httpie aria2 openssl openssh-clients lftp"
+      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree"
+      [tools]="vim-enhanced nano tmux screen git jq rsync zip unzip 7zip xz zstd"
+      [dev]="python3 python3-pip gcc gcc-c++ make"
+    ) ;;
+    pacman) GROUPS_PKGS=(
+      [base]="ca-certificates gnupg tzdata sudo bash-completion less man-db file bc libnewt which"
+      [network]="net-tools iproute2 iputils traceroute mtr bind ldns whois openbsd-netcat socat inetutils ethtool ipcalc nmap tcpdump wireshark-cli arp-scan fping hping ngrep"
+      [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
+      [web]="curl wget httpie aria2 openssl openssh lftp"
+      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree"
+      [tools]="vim nano tmux screen git jq rsync zip unzip 7zip xz zstd"
+      [dev]="python python-pip base-devel"
+    ) ;;
+    apk) GROUPS_PKGS=(
+      [base]="ca-certificates gnupg tzdata sudo bash bash-completion less mandoc man-pages file bc newt ncurses"
+      [network]="net-tools iproute2 iputils traceroute mtr bind-tools drill whois netcat-openbsd socat inetutils-telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping ngrep"
+      [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
+      [web]="curl wget httpie aria2 openssl openssh-client-default lftp"
+      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree"
+      [tools]="vim nano tmux screen git jq rsync zip unzip 7zip xz zstd"
+      [dev]="python3 py3-pip build-base"
+    ) ;;
+  esac
+}
 GROUP_ORDER=(base network bandwidth web system tools dev)
 
 # --------------------------------------------------------------------------
@@ -82,19 +126,22 @@ fmt_time() {
 
 usage() {
   cat <<'EOF_USAGE'
-setup-sandbox.sh - turn a Debian/Ubuntu system (VM, container or bare metal) into a sandbox
+setup-sandbox.sh - turn a Linux system (VM, container or bare metal) into a sandbox
+Debian, Ubuntu, Fedora, Arch Linux and Alpine Linux.
 
 Usage: setup-sandbox.sh [options]
   -y, --yes            Do not ask for confirmation
-  -v, --verbose        Show the full apt output instead of the progress line
-  --skip-upgrade       Do not run apt full-upgrade
+  -v, --verbose        Show the full package manager output instead of the
+                       progress line
+  --skip-upgrade       Do not upgrade the system (ignored on Arch Linux,
+                       where partial upgrades are not supported)
   --no-ookla           Do not install the official Ookla Speedtest CLI
   --only <groups>      Install only these groups (comma separated)
   --exclude <groups>   Skip these groups (comma separated)
   --timezone <tz>      Set the time zone (e.g. Europe/Rome), or 'auto' to
                        detect it from the public IP address
   --keep-timezone      Keep the system time zone, no detection
-  --list               Show the package groups and exit
+  --list               Show the package groups of this distribution and exit
   -h, --help           Show this help
 
 Extra packages: EXTRA_PACKAGES="pkg1 pkg2" setup-sandbox.sh
@@ -221,9 +268,10 @@ run_step() {
     local reason="exit code $rc" errors
     [[ $rc -eq 124 ]] && reason="timed out"
     [[ $rc -eq 137 ]] && reason="killed, probably out of memory"
-    # The error lines of this step (apt "E:" lines, dpkg errors), or its last lines
+    # The error lines of this step (apt "E:" lines, dpkg errors, dnf/pacman/apk
+    # "error:" lines), or its last lines
     errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null | tr '\r' '\n' | grep -v 'Reading database' \
-      | grep -A1 -E '^(E:|W:)|dpkg: (error|dependency problems)|[Ee]rrors were encountered|Sub-process .* returned an error|No space left|failed to write|cannot copy extracted data' \
+      | grep -A1 -E '^(E:|W:)|^(Error|error|ERROR)[: ]|dpkg: (error|dependency problems)|[Ee]rrors were encountered|Sub-process .* returned an error|No space left|failed to write|cannot copy extracted data' \
       | grep -v '^--$' | awk '!seen[$0]++' | tail -n 16 || true)"
     [[ -n "$errors" ]] || errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null | tr '\r' '\n' \
       | grep -v -e 'Reading database' -e '^[[:space:]]*$' | tail -n 12 || true)"
@@ -263,6 +311,7 @@ ONLY=""
 EXCLUDE=""
 TIMEZONE=""
 KEEP_TZ=0
+DO_LIST=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -274,7 +323,7 @@ while [[ $# -gt 0 ]]; do
     --exclude)      EXCLUDE="${2:?--exclude needs a value}"; shift ;;
     --timezone)     TIMEZONE="${2:?--timezone needs a value}"; shift ;;
     --keep-timezone) KEEP_TZ=1 ;;
-    --list)         list_groups; exit 0 ;;
+    --list)         DO_LIST=1 ;;
     -h|--help)      usage; exit 0 ;;
     *)              usage; die "Unknown option: $1" ;;
   esac
@@ -390,7 +439,7 @@ hint_lines() {
     disk:wsl:*)
       detail "Free space on the Windows drive, or raise the WSL disk size: wsl --manage <distro> --resize <size>" ;;
     disk:*)
-      detail "Free some space: apt-get clean, journalctl --vacuum-size=100M, or remove unused files" ;;
+      detail "Free some space: ${PM_CLEAN_HINT:-clean the package cache}, journalctl --vacuum-size=100M, or remove unused files" ;;
 
     reboot:container:lxc*)
       detail "Proxmox VE host: pct reboot <CTID>  |  LXD/Incus host: incus restart <name>" ;;
@@ -420,17 +469,48 @@ out_of_memory() { [[ $LAST_RC -eq 137 ]]; }
 # --------------------------------------------------------------------------
 # Pre-flight checks
 # --------------------------------------------------------------------------
-[[ $EUID -eq 0 ]] || die "Run this script as root (e.g. with: sudo bash setup-sandbox.sh)."
 [[ -r /etc/os-release ]] || die "/etc/os-release not found."
 # shellcheck disable=SC1091
 . /etc/os-release
-[[ "${ID:-}" == "debian" || "${ID:-}" == "ubuntu" || " ${ID_LIKE:-} " == *" debian "* || " ${ID_LIKE:-} " == *" ubuntu "* ]] \
-  || die "This script needs a Debian or Ubuntu based system with apt (found: ${PRETTY_NAME:-${ID:-unknown}})."
-command -v apt-get >/dev/null 2>&1 || die "apt-get not found: this script needs a Debian or Ubuntu based system."
-case "${ID:-}:${VERSION_ID:-}" in
-  debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ;;
-  *) warn "Supported: Debian 12/13 and Ubuntu 22.04/24.04/26.04 (found: ${PRETTY_NAME:-unknown}). Continuing anyway." ;;
+
+# Package manager, from the distribution ID (or the one it derives from)
+PM=""
+case " ${ID:-} ${ID_LIKE:-} " in
+  *" debian "*|*" ubuntu "*)            PM=apt ;;
+  *" fedora "*|*" rhel "*|*" centos "*) PM=dnf ;;
+  *" arch "*|*" archlinux "*)           PM=pacman ;;
+  *" alpine "*)                         PM=apk ;;
 esac
+[[ -n "$PM" ]] || die "Unsupported distribution: ${PRETTY_NAME:-${ID:-unknown}}. Supported: Debian, Ubuntu, Fedora, Arch Linux, Alpine Linux and their derivatives."
+case "$PM" in
+  apt)    PM_BIN=apt-get; PM_CLEAN_HINT="apt-get clean" ;;
+  dnf)    PM_BIN=dnf;     PM_CLEAN_HINT="dnf clean all" ;;
+  pacman) PM_BIN=pacman;  PM_CLEAN_HINT="pacman -Sc" ;;
+  apk)    PM_BIN=apk;     PM_CLEAN_HINT="apk cache clean" ;;
+esac
+command -v "$PM_BIN" >/dev/null 2>&1 || die "$PM_BIN not found: ${PRETTY_NAME:-this system} is not supported."
+set_groups "$PM"
+
+if [[ $DO_LIST -eq 1 ]]; then
+  echo "Package groups for ${PRETTY_NAME:-this system} ($PM):"
+  list_groups
+  exit 0
+fi
+
+[[ $EUID -eq 0 ]] || die "Run this script as root (e.g. with: sudo bash setup-sandbox.sh)."
+case "${ID:-}:${VERSION_ID:-}" in
+  debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04|fedora:44|fedora:45|arch:*|alpine:3.24|alpine:3.24.*) ;;
+  *) warn "Supported: Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 44/45, Arch Linux, Alpine 3.24 (found: ${PRETTY_NAME:-unknown}). Continuing anyway." ;;
+esac
+if [[ "$PM" == dnf && "${ID:-}" != fedora ]]; then
+  warn "On RHEL-like systems many tools are only in EPEL: enable it first (e.g. dnf install epel-release)."
+fi
+# Arch Linux supports only full upgrades: installing packages after refreshing
+# the package lists without upgrading ("partial upgrade") can break the system
+if [[ "$PM" == pacman && $DO_UPGRADE -eq 0 ]]; then
+  warn "--skip-upgrade is ignored on Arch Linux: partial upgrades are not supported, so the system is upgraded too."
+  DO_UPGRADE=1
+fi
 
 # Large packages (e.g. libwireshark) can exhaust a small system while unpacking
 MEM_TOTAL=$(( $(mem_mb) + $(swap_mb) ))
@@ -465,9 +545,9 @@ SCRIPT_START=$SECONDS
 
 echo
 echo "${C_BOLD}Linux Sandbox setup v$SCRIPT_VERSION${C_RESET}"
-info "Started: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%:z)')"
+info "Started: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%z)')"
 info "Time zone: $TARGET_TZ ($TZ_SOURCE)"
-info "System:  ${PRETTY_NAME:-Linux} ($(uname -m))"
+info "System:  ${PRETTY_NAME:-Linux} ($(uname -m), $PM)"
 info "Runs on: $ENV_LABEL"
 info "Groups:  ${SELECTED[*]}"
 if [[ -n "${EXTRA_PACKAGES:-}" ]]; then info "Extra:   $EXTRA_PACKAGES"; fi
@@ -485,6 +565,82 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 APT_LOCK=(-o DPkg::Lock::Timeout=300)   # wait up to 5 minutes if another apt is running
 APT_OPTS=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o APT::Status-Fd=3 "${APT_LOCK[@]}")
+DNF_OPTS=(-y --setopt=install_weak_deps=False)
+PACMAN_OPTS=(--noconfirm --noprogressbar)
+APK_OPTS=(--no-progress)
+
+# --------------------------------------------------------------------------
+# Package manager layer: the same operations for apt (Debian, Ubuntu),
+# dnf (Fedora), pacman (Arch Linux) and apk (Alpine Linux).
+#   pm_do refresh|upgrade|install <pkgs>|clean|autoremove
+# --------------------------------------------------------------------------
+pm_do() {
+  local action="$1"; shift
+  case "$PM:$action" in
+    apt:refresh)       apt-get update -q -o APT::Status-Fd=3 "${APT_LOCK[@]}" ;;
+    apt:upgrade)       apt-get full-upgrade "${APT_OPTS[@]}" ;;
+    apt:install)       apt-get install "${APT_OPTS[@]}" --no-install-recommends "$@" ;;
+    apt:clean)         apt-get clean ;;
+    apt:autoremove)    apt-get autoremove "${APT_OPTS[@]}" ;;
+    dnf:refresh)       dnf -y makecache ;;
+    dnf:upgrade)       dnf "${DNF_OPTS[@]}" upgrade ;;
+    dnf:install)       dnf "${DNF_OPTS[@]}" install "$@" ;;
+    dnf:clean)         dnf clean packages ;;
+    dnf:autoremove)    dnf -y autoremove ;;
+    pacman:refresh)    pacman -Sy "${PACMAN_OPTS[@]}" ;;
+    pacman:upgrade)    pacman -Su "${PACMAN_OPTS[@]}" ;;
+    pacman:install)    pacman -S --needed "${PACMAN_OPTS[@]}" "$@" ;;
+    pacman:clean)      pacman -Sc "${PACMAN_OPTS[@]}" ;;
+    apk:refresh)       apk update ;;
+    apk:upgrade)       apk upgrade "${APK_OPTS[@]}" ;;
+    apk:install)       apk add "${APK_OPTS[@]}" "$@" ;;
+    apk:clean)         apk cache clean ;;
+    *:autoremove)      return 0 ;;   # pacman and apk: nothing to do
+  esac
+}
+
+# Names, among the given packages, that can be installed (one per line)
+pm_available() {
+  local p
+  case "$PM" in
+    apt)
+      apt-cache policy "$@" 2>/dev/null | awk '
+        /^[^ ].*:$/   { name = substr($0, 1, length($0) - 1); sub(/:.*/, "", name) }
+        /Candidate:/  { if ($2 != "(none)") print name }' || true ;;
+    dnf)
+      # By name first; then names that are only "provided" (e.g. wget, iotop)
+      local found
+      found="$( { dnf -q repoquery --qf '%{name}\n' "$@" 2>/dev/null; rpm -q --qf '%{NAME}\n' "$@" 2>/dev/null; } \
+        | awk 'NF == 1' | sort -u || true)"
+      for p in "$@"; do
+        if grep -qxF "$p" <<<"$found"; then echo "$p"
+        elif [[ -n "$(dnf -q repoquery --whatprovides "$p" 2>/dev/null || true)" ]]; then echo "$p"; fi
+      done ;;
+    pacman)
+      { pacman -Slq 2>/dev/null; pacman -Qq 2>/dev/null; } | grep -xF -f <(printf '%s\n' "$@") | sort -u || true ;;
+    apk)
+      # "apk search -e" prints name-version-rN: strip the version
+      { apk search -e "$@" 2>/dev/null | awk '{print $1}' | sed -E 's/-[0-9][^-]*-r[0-9]+$//'
+        apk info -e "$@" 2>/dev/null; } | sort -u || true ;;
+  esac
+}
+
+# How many of the given packages are not installed yet (dependencies excluded,
+# except with apt, which counts them too)
+pm_count_new() {
+  local n=0 p
+  case "$PM" in
+    apt)
+      n=$(apt-get -s install --no-install-recommends "$@" 2>/dev/null | grep -c '^Inst ' || true)
+      # Also count packages present but not fully installed: dpkg state other
+      # than "ii" (installed) or "un" (not installed, already counted above)
+      n=$(( ${n:-0} + $(dpkg-query -W -f='${db:Status-Abbrev}\n' "$@" 2>/dev/null | grep -cvE '^(ii|un)' || true) )) ;;
+    dnf)    for p in "$@"; do rpm -q --whatprovides "$p" >/dev/null 2>&1 || n=$((n + 1)); done ;;
+    pacman) n=$(pacman -T "$@" 2>/dev/null | grep -c . || true) ;;
+    apk)    for p in "$@"; do apk info -e "$p" >/dev/null 2>&1 || n=$((n + 1)); done ;;
+  esac
+  echo "${n:-0}"
+}
 
 # Free space on / in MB
 free_mb() { df -Pm / | awk 'NR==2 {print $4}'; }
@@ -496,7 +652,9 @@ disk_full_help() {
 
 # Space needed by an apt install/upgrade in MB (download + unpacked size),
 # read from apt's own summary. Prints 0 if it cannot be determined.
+# The other package managers check the space by themselves before installing.
 apt_space_mb() {
+  [[ "$PM" == apt ]] || { echo 0; return 0; }
   LC_ALL=C apt-get --assume-no -o APT::Get::Show-Upgraded=false "$@" 2>/dev/null | awk '
     function mb(v, u) { gsub(",", "", v); if (u ~ /^kB/) return v / 1024; if (u ~ /^GB/) return v * 1024; if (u ~ /^B/) return v / 1048576; return v }
     /^Need to get/            { total += mb($4, $5) }
@@ -518,12 +676,13 @@ check_space() {
   fi
 }
 
-# Runs an apt step; if it fails, repairs the package database and retries once
-apt_step() {
+# Runs a package manager step; if it fails, repairs the package database
+# (apt) or clears the package cache (all), then retries once
+pm_step() {
   local msg="$1"; shift
   run_step --soft "$msg" "$@"
   [[ $LAST_RC -eq 0 ]] && return 0
-  if grep -q 'No space left' <<<"$LAST_ERRORS"; then
+  if grep -qi 'No space left' <<<"$LAST_ERRORS"; then
     disk_full_help
     die "The disk is full. Free some space or enlarge the disk, then run the script again."
   fi
@@ -532,29 +691,62 @@ apt_step() {
     die "The system ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
   fi
   warn "Trying to repair the package system and retry..."
-  # Damaged or truncated downloads ("unexpected end of file", hash errors)
-  # are fixed by deleting the cached packages, so apt downloads them again
-  run_step --soft "Clearing the package cache" apt-get clean
-  run_step --quiet-fail "Configuring pending packages" dpkg --configure -a
-  run_step --soft "Fixing broken dependencies" apt-get -f install "${APT_OPTS[@]}"
-  if out_of_memory; then
-    memory_help
-    die "The system ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
+  # Damaged or truncated downloads ("unexpected end of file", hash or
+  # checksum errors) are fixed by deleting the cached packages
+  run_step --soft "Clearing the package cache" pm_do clean
+  if [[ "$PM" == apt ]]; then
+    run_step --quiet-fail "Configuring pending packages" dpkg --configure -a
+    run_step --soft "Fixing broken dependencies" apt-get -f install "${APT_OPTS[@]}"
+    if out_of_memory; then
+      memory_help
+      die "The system ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
+    fi
   fi
   run_step "$msg (retry)" "$@"
 }
+
+# Package system health. apt: half-installed packages (dpkg --audit) or
+# missing dependencies (apt-get check). The other package managers install
+# each transaction as a whole, so there is nothing to check.
+packages_healthy() {
+  [[ "$PM" == apt ]] || return 0
+  [[ -z "$(dpkg --audit 2>/dev/null)" ]] && apt-get check >/dev/null 2>&1
+}
+
+# --------------------------------------------------------------------------
+# Distribution-specific preparation
+# --------------------------------------------------------------------------
+case "$PM" in
+  pacman)
+    # Fresh Arch containers and bootstrap images have no pacman keyring yet:
+    # without it every package fails the signature check
+    if [[ "$(pacman-key --list-keys 2>/dev/null | grep -c '^pub' || true)" -eq 0 ]]; then
+      info "Initialising the pacman keyring..."
+      run_step "Initialising the pacman keyring" pacman-key --init
+      run_step "Loading the Arch Linux signing keys" pacman-key --populate archlinux
+    fi ;;
+  apk)
+    # Most tools are in the "community" repository, often disabled in minimal installs
+    if ! grep -qE '^[[:space:]]*[^#[:space:]].*/community/?[[:space:]]*$' /etc/apk/repositories 2>/dev/null; then
+      warn "The Alpine 'community' repository is not enabled: most tools will be skipped."
+      detail "Enable it by removing the '#' in front of the community line in /etc/apk/repositories"
+    fi ;;
+esac
 
 # --------------------------------------------------------------------------
 # 1. Package lists
 # --------------------------------------------------------------------------
 section "Updating package lists"
-run_step "Updating package lists" apt-get update -q -o APT::Status-Fd=3 "${APT_LOCK[@]}"
+run_step "Updating package lists" pm_do refresh
 
-# Repair a package system left broken, e.g. by an interrupted or failed run:
-# half-installed packages (dpkg --audit) or missing dependencies (apt-get check).
-# This runs after the update, because missing packages must be downloaded.
-packages_healthy() { [[ -z "$(dpkg --audit 2>/dev/null)" ]] && apt-get check >/dev/null 2>&1; }
+if [[ "$PM" == pacman ]]; then
+  # An outdated keyring rejects newer packages: update it first
+  run_step --soft "Updating the Arch Linux keyring" pacman -S --needed "${PACMAN_OPTS[@]}" archlinux-keyring
+fi
 
+# Repair a package system left broken, e.g. by an interrupted or failed run
+# (apt only). This runs after the update, because missing packages must be
+# downloaded.
 # Packages left in a broken state: half-installed, unpacked, half-configured
 # or flagged "reinstall required" (dpkg status other than installed/config-files/not-installed)
 broken_packages() {
@@ -567,13 +759,13 @@ if ! packages_healthy; then
   # dpkg first (an interrupted dpkg blocks apt), then apt for missing dependencies
   run_step --quiet-fail "Configuring pending packages" dpkg --configure -a
   if ! packages_healthy; then
-    apt_step "Repairing broken packages" apt-get -f install "${APT_OPTS[@]}"
+    pm_step "Repairing broken packages" apt-get -f install "${APT_OPTS[@]}"
   fi
   # Packages interrupted while unpacking can only be fixed by reinstalling them
   mapfile -t BROKEN < <(broken_packages)
   if [[ ${#BROKEN[@]} -gt 0 ]]; then
     detail "Damaged packages: ${BROKEN[*]}"
-    apt_step "Reinstalling damaged packages" apt-get install --reinstall "${APT_OPTS[@]}" "${BROKEN[@]}"
+    pm_step "Reinstalling damaged packages" apt-get install --reinstall "${APT_OPTS[@]}" "${BROKEN[@]}"
   fi
   if packages_healthy; then
     ok "Package system repaired."
@@ -587,37 +779,43 @@ fi
 # --------------------------------------------------------------------------
 if [[ $DO_UPGRADE -eq 1 ]]; then
   section "Upgrading the system"
-  UPGRADABLE=$(apt-get -s full-upgrade 2>/dev/null | grep -c '^Inst ' || true)
+  UPGRADABLE=-1   # unknown: the other package managers just run the upgrade
+  if [[ "$PM" == apt ]]; then
+    UPGRADABLE=$(apt-get -s full-upgrade 2>/dev/null | grep -c '^Inst ' || true)
+  fi
   if [[ "${UPGRADABLE:-0}" -eq 0 ]]; then
     ok "System already up to date."
     STEP_TIMES+=("$(printf '%-34s %s' "System upgrade" "already up to date")")
   else
-    detail "$UPGRADABLE packages to upgrade"
+    if [[ "$UPGRADABLE" -gt 0 ]]; then detail "$UPGRADABLE packages to upgrade"; fi
     check_space "the upgrade" full-upgrade
-    apt_step "Upgrading the system" apt-get full-upgrade "${APT_OPTS[@]}"
+    pm_step "Upgrading the system" pm_do upgrade
   fi
 fi
 
-# Answer interactive debconf questions in advance
-debconf-set-selections <<'EOF' 2>/dev/null || true
+# Answer interactive debconf questions in advance (apt only)
+if [[ "$PM" == apt ]]; then
+  debconf-set-selections <<'EOF' 2>/dev/null || true
 iperf3 iperf3/start_daemon boolean false
 wireshark-common wireshark-common/install-setuid boolean false
 EOF
+fi
 
 # --------------------------------------------------------------------------
 # 3. Packages
 # --------------------------------------------------------------------------
 section "Installing packages"
 
-# Every package that has an installation candidate, in a single apt call
+# Every package that can be installed, in as few package manager calls as possible
 declare -A AVAILABLE=()
 load_available() {
   local p
-  while read -r p; do AVAILABLE[$p]=1; done < <(
-    apt-cache policy "$@" 2>/dev/null | awk '
-      /^[^ ].*:$/   { name = substr($0, 1, length($0) - 1); sub(/:.*/, "", name) }
-      /Candidate:/  { if ($2 != "(none)") print name }'
-  )
+  while read -r p; do [[ -n "$p" ]] && AVAILABLE[$p]=1; done < <(pm_available "$@")
+  # If the check itself did not work, let the package manager decide
+  if [[ ${#AVAILABLE[@]} -eq 0 && $# -gt 0 ]]; then
+    warn "Could not check which packages are available: trying to install all of them."
+    for p in "$@"; do AVAILABLE[$p]=1; done
+  fi
 }
 pkg_available() { [[ -n "${AVAILABLE[$1]+x}" ]]; }
 
@@ -656,18 +854,19 @@ if [[ -n "${EXTRA_PACKAGES:-}" ]]; then
 fi
 if [[ ${#SKIPPED[@]} -gt 0 ]]; then warn "Not available on this release, skipped: ${SKIPPED[*]}"; fi
 
-NEW_PKGS=$(apt-get -s install --no-install-recommends "${TO_INSTALL[@]}" 2>/dev/null | grep -c '^Inst ' || true)
-# Also count packages present but not fully installed: dpkg state other than
-# "ii" (installed) or "un" (not installed, already counted above)
-NOT_OK=$(dpkg-query -W -f='${db:Status-Abbrev}\n' "${TO_INSTALL[@]}" 2>/dev/null | grep -cvE '^(ii|un)' || true)
-NEW_PKGS=$(( ${NEW_PKGS:-0} + NOT_OK ))
+NEW_PKGS=0
+if [[ ${#TO_INSTALL[@]} -gt 0 ]]; then NEW_PKGS=$(pm_count_new "${TO_INSTALL[@]}"); fi
 if [[ "${NEW_PKGS:-0}" -eq 0 ]]; then
   ok "All selected packages are already installed."
   STEP_TIMES+=("$(printf '%-34s %s' "Packages" "already installed")")
 else
-  detail "$NEW_PKGS packages to install (dependencies included)"
+  if [[ "$PM" == apt ]]; then
+    detail "$NEW_PKGS packages to install (dependencies included)"
+  else
+    detail "$NEW_PKGS packages to install (plus their dependencies)"
+  fi
   check_space "the packages" install --no-install-recommends "${TO_INSTALL[@]}"
-  apt_step "Installing packages" apt-get install "${APT_OPTS[@]}" --no-install-recommends "${TO_INSTALL[@]}"
+  pm_step "Installing packages" pm_do install "${TO_INSTALL[@]}"
 fi
 
 # --------------------------------------------------------------------------
@@ -733,12 +932,18 @@ info "Checking locale en_US.UTF-8..."
 # (the list is read into a variable first: "locale -a | grep -q" fails
 #  under pipefail when grep exits early and locale gets SIGPIPE)
 LOCALES="$(locale -a 2>/dev/null || true)"
-if grep -qi '^en_US\.utf-\?8$' <<<"$LOCALES"; then
+if [[ "$PM" == apk ]]; then
+  # musl libc has no locale files to generate: C.UTF-8 is built in
+  ok "Alpine (musl libc): no locales to generate, UTF-8 works out of the box."
+elif grep -qi '^en_US\.utf-\?8$' <<<"$LOCALES"; then
   ok "Locale en_US.UTF-8 already available."
+elif [[ "$PM" == dnf ]]; then
+  # Fedora ships locales as packages (glibc-langpack-*), part of the 'base' group
+  warn "Locale en_US.UTF-8 not available. Install it with: dnf install glibc-langpack-en"
 elif ! command -v locale-gen >/dev/null 2>&1; then
   warn "locale-gen not found, locale en_US.UTF-8 not generated."
 elif [[ -f /etc/locale.gen ]] && grep -q '^# *en_US.UTF-8 UTF-8' /etc/locale.gen; then
-  # Debian (and recent Ubuntu): enable the line in /etc/locale.gen
+  # Debian, Arch Linux (and recent Ubuntu): enable the line in /etc/locale.gen
   sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
   run_step --soft "Generating locale en_US.UTF-8" timeout 180 locale-gen
 elif [[ -f /etc/locale.gen ]] && grep -q '^en_US.UTF-8 UTF-8' /etc/locale.gen; then
@@ -752,7 +957,8 @@ if [[ "$TARGET_TZ" == "$SYSTEM_TZ" ]]; then
   ok "Time zone: $SYSTEM_TZ (unchanged)."
 elif [[ -f "/usr/share/zoneinfo/$TARGET_TZ" ]]; then
   ln -sf "/usr/share/zoneinfo/$TARGET_TZ" /etc/localtime
-  echo "$TARGET_TZ" >/etc/timezone
+  # /etc/timezone is read by Debian, Ubuntu and Alpine; elsewhere only /etc/localtime counts
+  if [[ "$PM" == apt || "$PM" == apk || -f /etc/timezone ]]; then echo "$TARGET_TZ" >/etc/timezone; fi
   ok "Time zone set to $TARGET_TZ ($TZ_SOURCE)."
 else
   warn "Unknown time zone '$TARGET_TZ', system left on $SYSTEM_TZ."
@@ -760,10 +966,21 @@ fi
 
 # vnStat: start collecting traffic statistics. --no-block queues the start
 # without waiting for it, so a slow service never blocks the script.
+#   systemd (Debian, Ubuntu, Fedora, Arch): vnstat.service
+#   OpenRC (Alpine): /etc/init.d/vnstatd (from vnstat-openrc, installed
+#   automatically when OpenRC is present)
 if command -v vnstatd >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
   info "Enabling vnStat traffic monitoring..."
   run_step --soft "Enabling vnStat service" timeout 30 systemctl enable vnstat
   run_step --soft "Starting vnStat service" timeout 30 systemctl restart --no-block vnstat
+elif command -v vnstatd >/dev/null 2>&1 && [[ -x /etc/init.d/vnstatd ]] && command -v rc-update >/dev/null 2>&1; then
+  info "Enabling vnStat traffic monitoring..."
+  run_step --soft "Enabling vnStat service" timeout 30 rc-update add vnstatd default
+  if [[ -d /run/openrc ]]; then
+    run_step --soft "Starting vnStat service" timeout 30 rc-service vnstatd restart
+  fi
+elif command -v vnstatd >/dev/null 2>&1; then
+  detail "No service manager running: start vnStat by hand with 'vnstatd -d' if you need it."
 fi
 
 # HOME: shells opened from the host of a container ('pct enter', 'lxc-attach',
@@ -771,18 +988,24 @@ fi
 # programs that keep settings in the home folder (e.g. Ookla's CLI).
 # Set it in every new shell, only when it is missing:
 #   - /etc/profile.d/sandbox-home.sh  -> login shells
-#   - a marked block in /etc/bash.bashrc -> interactive bash shells
+#   - a marked block in the system bashrc -> interactive bash shells
+#     (/etc/bash.bashrc on Debian, Ubuntu, Arch; /etc/bashrc on Fedora;
+#      /etc/bash/bashrc on Alpine)
 info "Making sure every shell has HOME set..."
 # shellcheck disable=SC2016  # kept literal: it is expanded later, in each new shell
 HOME_SNIPPET='if [ -z "${HOME:-}" ]; then HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"; [ -n "$HOME" ] || HOME=/root; export HOME; fi'
 printf '%s\n%s\n' "# Set HOME when missing (e.g. 'pct enter', 'lxc-attach'). Added by setup-sandbox.sh" "$HOME_SNIPPET" \
   >/etc/profile.d/sandbox-home.sh
-if [[ -f /etc/bash.bashrc ]]; then
+BASHRC=""
+for f in /etc/bash.bashrc /etc/bashrc /etc/bash/bashrc; do
+  if [[ -f "$f" ]]; then BASHRC="$f"; break; fi
+done
+if [[ -n "$BASHRC" ]]; then
   # Versions before 1.5.0 used the 'proxmox-lxc-sandbox' markers: replace that block
-  sed -i '/^# >>> proxmox-lxc-sandbox: HOME >>>$/,/^# <<< proxmox-lxc-sandbox: HOME <<<$/d' /etc/bash.bashrc
-  if ! grep -q '^# >>> sandbox: HOME >>>$' /etc/bash.bashrc; then
+  sed -i '/^# >>> proxmox-lxc-sandbox: HOME >>>$/,/^# <<< proxmox-lxc-sandbox: HOME <<<$/d' "$BASHRC"
+  if ! grep -q '^# >>> sandbox: HOME >>>$' "$BASHRC"; then
     printf '\n%s\n%s\n%s\n' "# >>> sandbox: HOME >>>" "$HOME_SNIPPET" "# <<< sandbox: HOME <<<" \
-      >>/etc/bash.bashrc
+      >>"$BASHRC"
   fi
 fi
 ok "HOME is set automatically in new shells (takes effect in the next shell)."
@@ -817,7 +1040,7 @@ echo "Host:       $(hostname)"
 echo "OS:         ${PRETTY_NAME}"
 echo "Runs on:    $env"
 echo "Kernel:     $(uname -r)"
-echo "Uptime:     $(uptime -p 2>/dev/null)"
+echo "Uptime:     $(uptime -p 2>/dev/null || uptime)"
 echo "CPU / RAM:  $(nproc) vCPU / $(free -h | awk '/Mem:/ {print $3 " used of " $2}')"
 echo "Disk (/):   $(df -h / | awk 'NR==2 {print $3 " used of " $2 " (" $5 ")"}')"
 echo "IPv4:       $(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2 ": " $4}' | paste -sd ' ')"
@@ -873,7 +1096,7 @@ done
 QUERY="$*"
 [[ -n "$QUERY" ]] || { usage; exit 1; }
 for cmd in curl jq; do
-  command -v "$cmd" >/dev/null 2>&1 || { echo "speedtest-find needs '$cmd': apt-get install -y $cmd" >&2; exit 1; }
+  command -v "$cmd" >/dev/null 2>&1 || { echo "speedtest-find needs '$cmd': install it with the package manager." >&2; exit 1; }
 done
 
 if ! answer="$(curl -fsS --max-time 20 -G "${SPEEDTEST_FIND_API:-$API}" \
@@ -1202,7 +1425,7 @@ main_menu() {
 need_tools() {
   local t
   for t in curl jq; do
-    command -v "$t" >/dev/null 2>&1 || { echo "speedtest-menu needs $t: apt-get install -y $t" >&2; exit 1; }
+    command -v "$t" >/dev/null 2>&1 || { echo "speedtest-menu needs $t: install it with the package manager." >&2; exit 1; }
   done
 }
 
@@ -1250,8 +1473,19 @@ fi
 # 6. Cleanup and summary
 # --------------------------------------------------------------------------
 section "Cleaning up"
-run_step --soft "Removing unused packages" timeout 600 apt-get autoremove "${APT_OPTS[@]}"
-run_step --soft "Cleaning APT cache" timeout 120 apt-get clean
+# ('timeout' runs programs, not shell functions: the commands are spelled out)
+case "$PM" in
+  apt)
+    run_step --soft "Removing unused packages" timeout 600 apt-get autoremove "${APT_OPTS[@]}"
+    run_step --soft "Cleaning package cache" timeout 120 apt-get clean ;;
+  dnf)
+    run_step --soft "Removing unused packages" timeout 600 dnf -y autoremove
+    run_step --soft "Cleaning package cache" timeout 120 dnf clean packages ;;
+  pacman)
+    # Keeps the installed versions in the cache, removes the older ones
+    run_step --soft "Cleaning package cache" timeout 120 pacman -Sc "${PACMAN_OPTS[@]}" ;;
+  apk) ;;   # apk keeps no cache unless one is configured: nothing to clean
+esac
 
 if ! packages_healthy; then
   warn "The package system still reports problems. Try: apt-get -f install && dpkg --configure -a"
@@ -1267,11 +1501,19 @@ fi
 log "DONE  total $(fmt_time $((SECONDS - SCRIPT_START)))"
 for t in "${STEP_TIMES[@]}"; do detail "$t"; done
 echo
-info "Finished: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%:z)')"
+info "Finished: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%z)')"
 info "Run 'sandbox-info' for an overview of the system."
 info "Tools guide: https://github.com/KonjikiNoYami1991/Sandbox/blob/main/docs/TOOLS.md"
 info "Full log: $LOG_FILE"
-if [[ -f /var/run/reboot-required ]]; then
+# A reboot is needed when apt says so, or when the running kernel's modules
+# were removed by the upgrade (Arch, Alpine). Containers and WSL use the
+# host's kernel, so only the apt flag counts there.
+NEED_REBOOT=0
+if [[ -f /var/run/reboot-required ]]; then NEED_REBOOT=1; fi
+if [[ "$ENV_KIND" == vm || "$ENV_KIND" == physical ]] && [[ -d /lib/modules && ! -d "/lib/modules/$(uname -r)" ]]; then
+  NEED_REBOOT=1
+fi
+if [[ $NEED_REBOOT -eq 1 ]]; then
   if [[ "$ENV_KIND" == "container" ]]; then
     warn "A restart of the container is recommended."
     hint_lines reboot

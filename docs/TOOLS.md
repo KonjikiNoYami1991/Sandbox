@@ -131,7 +131,7 @@ for id in 7839 4302 27363; do speedtest-ookla -s "$id" -p no; done
 
 ### speedtest-cli
 
-The open-source Python client, from the Debian/Ubuntu repositories. It is also available as `speedtest`, so on this sandbox `speedtest` is the Python client and `speedtest-ookla` is the official one.
+The open-source Python client, from the distribution repositories. It is also available as `speedtest`, so on this sandbox `speedtest` is the Python client and `speedtest-ookla` is the official one.
 
 | Command | What it does |
 |---------|--------------|

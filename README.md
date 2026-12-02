@@ -2,10 +2,13 @@
 
 # 🧪 Linux Sandbox
 
-**From a fresh Debian or Ubuntu install to a networking and diagnostics sandbox, with a single command. VM, container or bare metal.**
+**From a fresh Linux install to a networking and diagnostics sandbox, with a single command. Debian, Ubuntu, Fedora, Arch, Alpine. VM, container or bare metal.**
 
 ![Debian](https://img.shields.io/badge/Debian-12%20%7C%2013-A81D33?logo=debian&logoColor=white)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
+![Fedora](https://img.shields.io/badge/Fedora-44%20%7C%2045-51A2DA?logo=fedora&logoColor=white)
+![Arch Linux](https://img.shields.io/badge/Arch%20Linux-rolling-1793D1?logo=archlinux&logoColor=white)
+![Alpine Linux](https://img.shields.io/badge/Alpine-3.24-0D597F?logo=alpinelinux&logoColor=white)
 ![VM](https://img.shields.io/badge/VM-any%20hypervisor-informational)
 ![LXC](https://img.shields.io/badge/LXC-Proxmox%20%7C%20LXD%20%7C%20Incus-E57000?logo=linuxcontainers&logoColor=white)
 ![Bash](https://img.shields.io/badge/Bash-script-4EAA25?logo=gnubash&logoColor=white)
@@ -17,9 +20,9 @@
 
 ---
 
-A bash script that takes a **freshly installed Debian or Ubuntu system** and turns it into a ready-to-use **sandbox**. Inside you get networking tools, bandwidth tests, system diagnostics and everyday command-line utilities.
+A bash script that takes a **freshly installed Linux system** (Debian, Ubuntu, Fedora, Arch Linux or Alpine Linux) and turns it into a ready-to-use **sandbox**. Inside you get networking tools, bandwidth tests, system diagnostics and everyday command-line utilities.
 
-It doesn't matter where the system runs: a **virtual machine** (Proxmox VE, VMware, Hyper-V, VirtualBox, KVM/libvirt, any cloud), an **LXC container** (Proxmox VE, LXD, Incus, plain LXC), **WSL**, a **Docker/Podman** container or a **physical machine**. The script detects the environment by itself and adapts its hints (for example how to add memory or disk space) to it.
+It doesn't matter where the system runs: a **virtual machine** (Proxmox VE, VMware, Hyper-V, VirtualBox, KVM/libvirt, any cloud), an **LXC container** (Proxmox VE, LXD, Incus, plain LXC), **WSL**, a **Docker/Podman** container or a **physical machine**. The script detects the distribution and the environment by itself: it uses the right package manager (`apt`, `dnf`, `pacman` or `apk`) with the right package names, and adapts its hints (for example how to add memory or disk space) to where it runs.
 
 You create the machine or container however you like: the script only takes care of what goes inside it.
 
@@ -43,12 +46,12 @@ You create the machine or container however you like: the script only takes care
 ## ✨ Features
 
 - 🚀 **One command and you're done**: download and run it straight from the system's shell.
-- 🌍 **Runs anywhere**: VM, LXC container, WSL, Docker or bare metal, on Debian and Ubuntu; the environment is detected automatically.
+- 🌍 **Runs anywhere**: VM, LXC container, WSL, Docker or bare metal, on Debian, Ubuntu, Fedora, Arch Linux and Alpine Linux; distribution and environment are detected automatically.
 - 🧩 **Modular**: packages are split into groups; install only the ones you need.
-- 🛡️ **Forgiving**: if a package doesn't exist in your Debian or Ubuntu release, it is skipped with a warning and the installation carries on.
+- 🛡️ **Forgiving**: if a package doesn't exist in your distribution or release, it is skipped with a warning and the installation carries on.
 - 🔁 **Re-runnable**: you can run it again safely, for example to add a group later.
 - 🪶 **Lightweight**: no Docker, no network-facing services, installs with `--no-install-recommends`.
-- 👀 **Always shows what it's doing**: live progress line with spinner, percentage, elapsed time and the package being processed; `-v` for the full apt output.
+- 👀 **Always shows what it's doing**: live progress line with spinner, percentage, elapsed time and the package being processed; `-v` for the full package manager output.
 - 🕒 **Timestamped**: every line shows date and time in your real local time zone, detected automatically.
 - ⏱️ **Never hangs**: commands that could stall have a time limit, and the script moves on.
 - 📝 **Traceable**: every step is logged to `/var/log/setup-sandbox.log`.
@@ -57,7 +60,7 @@ You create the machine or container however you like: the script only takes care
 
 | Requirement | Details |
 |-------------|---------|
-| System | Debian 12 (bookworm), Debian 13 (trixie), Ubuntu 22.04, 24.04 or 26.04 LTS. Other derivatives (e.g. Linux Mint, Pop!_OS, Raspberry Pi OS) usually work, with a warning |
+| System | Debian 12/13 · Ubuntu 22.04/24.04/26.04 LTS · Fedora 44/45 · Arch Linux · Alpine Linux 3.24. Derivatives (e.g. Linux Mint, Pop!_OS, Raspberry Pi OS, Rocky/AlmaLinux, Manjaro, EndeavourOS) usually work, with a warning |
 | Environment | Any: virtual machine (any hypervisor or cloud), LXC/LXD/Incus container (privileged or unprivileged), WSL 2, Docker/Podman container, physical machine |
 | User | `root` (or `sudo`) |
 | Network | Internet access to download packages |
@@ -74,11 +77,31 @@ Open a `root` shell on the system and run the command below. How to get the shel
 | LXD / Incus container | `incus exec <name> -- bash` (LXD: `lxc exec <name> -- bash`) |
 | Docker / Podman container | `docker exec -it <name> bash` |
 
+Then run the command for your distribution. It makes sure `curl` is there (it may be missing from minimal images), downloads the script and runs it. Before installing anything, the script shows the selected groups and asks for confirmation.
+
+**Debian / Ubuntu**
+
 ```bash
 apt-get update && apt-get install -y curl && bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh)
 ```
 
-The command installs `curl` (it may be missing from minimal images and templates), downloads the script and runs it. Before installing anything, the script shows the selected groups and asks for confirmation.
+**Fedora**
+
+```bash
+dnf install -y curl && bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh)
+```
+
+**Arch Linux** (`curl` is already part of the base system)
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh)
+```
+
+**Alpine Linux** (the script needs `bash`, which Alpine doesn't ship by default)
+
+```bash
+apk add bash curl && bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Sandbox/main/setup-sandbox.sh)'
+```
 
 For a fully unattended installation, append the options at the end:
 
@@ -187,9 +210,7 @@ The output ends up in `/var/log/cloud-init-output.log`, and the full log in `/va
 <details>
 <summary><b>By cloning the repository</b></summary>
 
-```bash
-apt-get update && apt-get install -y git
-```
+Install `git` first (`apt-get install -y git`, `dnf install -y git`, `pacman -S --needed git` or `apk add git`), then:
 
 ```bash
 git clone https://github.com/KonjikiNoYami1991/Sandbox.git
@@ -223,26 +244,28 @@ The `?nocache=...` part avoids getting a copy cached by GitHub for up to 5 minut
 | `tools` | Editors, terminal and archives | vim, nano, tmux, screen, git, jq, rsync, zip, unzip, p7zip-full, xz-utils, zstd |
 | `dev` | Scripting and compiling | python3, python3-pip, python3-venv, build-essential |
 
+The names above are Debian's and Ubuntu's. On **Fedora**, **Arch Linux** and **Alpine Linux** the script installs the same tools under their own names (e.g. `bind-utils`, `bind` or `bind-tools` for `dig`; `wireshark-cli` instead of `tshark`): run `./setup-sandbox.sh --list` on the system to see them. All names have been checked against the official repositories (Fedora 45, Arch core/extra, Alpine 3.24 main/community). A few tools don't exist everywhere: `sipcalc` is not in the Arch repositories, `hping3` is not in Alpine's; `ipcalc` and `nmap` cover most of the same needs.
+
 Besides the packages, the script:
 
 - 📶 installs the **official Ookla Speedtest client** as `speedtest-ookla`, in `/usr/local/bin`. The different name avoids a clash with the distribution's `speedtest-cli`, so you get both;
 - 🎛️ adds **`speedtest-menu`**, an interactive speed test: choose area, city and server from menus, without typing, like on the website. Each main city also has its own command, e.g. `speedtest-milan`, `speedtest-frankfurt`, `speedtest-new-york`;
 - 🔎 adds the **`speedtest-find`** command, which searches Speedtest servers in any city or country, e.g. `speedtest-find Frankfurt`;
 - 🧾 adds the **`sandbox-info`** command, which summarises the environment (VM, container, WSL or physical machine), OS, resources, IP addresses, gateway and DNS;
-- 📊 starts **vnStat**, which begins collecting network traffic statistics (where systemd is running);
+- 📊 starts **vnStat**, which begins collecting network traffic statistics (where systemd or OpenRC is running);
 - 🏠 makes sure every new shell has the `HOME` variable set (see [Environment notes](#-environment-notes));
-- 🌐 generates the `en_US.UTF-8` locale if it is missing, without touching the one already configured.
+- 🌐 generates the `en_US.UTF-8` locale if it is missing, without touching the one already configured (on Fedora through `glibc-langpack-en`; not needed on Alpine, whose musl libc has UTF-8 built in).
 
 > [!NOTE]
-> You can see the current list of groups at any time with `./setup-sandbox.sh --list`.
+> You can see the groups and package names for the distribution you're on at any time with `./setup-sandbox.sh --list`.
 
 ## 🔧 Options
 
 | Option | Description |
 |--------|-------------|
 | `-y`, `--yes` | Do not ask for confirmation |
-| `-v`, `--verbose` | Show the full apt output instead of the progress line |
-| `--skip-upgrade` | Skip the full system upgrade (`apt full-upgrade`) |
+| `-v`, `--verbose` | Show the full package manager output instead of the progress line |
+| `--skip-upgrade` | Skip the full system upgrade. Ignored on Arch Linux, where installing without upgrading (a "partial upgrade") is not supported |
 | `--no-ookla` | Do not install the Ookla Speedtest client |
 | `--only <groups>` | Install only the given groups, comma separated |
 | `--exclude <groups>` | Skip the given groups, comma separated |
@@ -352,6 +375,15 @@ The installation is the same everywhere; what changes is what the tools can see.
 
 - WSL runs behind a virtual NAT by default: scans and captures see the WSL network, not your LAN. With [mirrored networking](https://learn.microsoft.com/en-us/windows/wsl/networking#mirrored-mode-networking) (`networkingMode=mirrored` in `.wslconfig`) it shares the Windows interfaces.
 
+**Distribution notes**
+
+| Distribution | Package manager | Good to know |
+|--------------|-----------------|--------------|
+| Debian, Ubuntu | `apt` | On Ubuntu many tools live in `universe` (see [Troubleshooting](#-troubleshooting)). Packages are installed without "recommends", to keep the system small. |
+| Fedora | `dnf` | Installs without weak dependencies. `wget` and `iotop` are provided by `wget2-wget` and `iotop-c`. On Rocky Linux, AlmaLinux and RHEL most tools are in [EPEL](https://docs.fedoraproject.org/en-US/epel/): `dnf install epel-release` first. |
+| Arch Linux | `pacman` | The system is always upgraded with the packages (Arch doesn't support partial upgrades). On a fresh container the script initialises the pacman keyring (`pacman-key --init` and `--populate archlinux`) and updates `archlinux-keyring` first. The official Docker image leaves out man pages and locale files. |
+| Alpine Linux | `apk` | Needs `bash` to run (`apk add bash`). Most tools are in the `community` repository: the script warns if it's disabled. Services use OpenRC (`rc-update`, `rc-service`); vnStat's service is `vnstatd`. No locales to generate: musl has UTF-8 built in. |
+
 **Everywhere**
 
 - **`HOME` missing**: a shell opened from the host of a container (`pct enter`, `lxc-attach`, some `docker exec` setups) may start without the `HOME` variable. Programs that keep their settings in the home folder then misbehave: Ookla's CLI, for example, crashes with `basic_string::_M_construct null not valid`. The script fixes this permanently: it adds `/etc/profile.d/sandbox-home.sh` for login shells and a marked block at the end of `/etc/bash.bashrc` for interactive shells. Both set `HOME` only when it is missing, from the user database (`/root` for root). The change applies from the next shell you open, and does nothing where `HOME` is already set. To undo it, delete that file and the block between the `sandbox: HOME` markers (`proxmox-lxc-sandbox: HOME` in versions before 1.5.0, replaced automatically when you update).
@@ -362,13 +394,15 @@ The installation is the same everywhere; what changes is what the tools can see.
 <details>
 <summary><b>You see <code>[WARN] Not available on this release, skipped: ...</code></b></summary>
 
-Some packages don't exist in your Debian or Ubuntu release, or have been renamed. The script skips them and completes the rest of the installation. If you need an equivalent package, add it with `EXTRA_PACKAGES`.
+Some packages don't exist in your distribution or release, or have been renamed. The script skips them and completes the rest of the installation. If you need an equivalent package, add it with `EXTRA_PACKAGES`.
 
 On **Ubuntu**, many of these tools live in the `universe` repository. If a lot of packages are skipped, enable it and run the script again:
 
 ```bash
 add-apt-repository -y universe
 ```
+
+On **Alpine**, the same goes for the `community` repository: remove the `#` in front of its line in `/etc/apk/repositories`, then run the script again. On **Rocky Linux, AlmaLinux or RHEL**, enable EPEL: `dnf install -y epel-release`.
 
 </details>
 
@@ -403,7 +437,7 @@ journalctl -k --since "1 hour ago" | grep -iE 'oom|killed process'
 <details>
 <summary><b>Not enough disk space / <code>No space left on device</code></b></summary>
 
-Before installing, the script compares the space apt needs with the free space and stops if it is not enough. If you see `error processing archive ... (--unpack)` or `No space left on device`, the disk is full. Check it with `df -h /`, get more space, then run the script again:
+Before installing, the script compares the space the packages need with the free space and stops if it is not enough (on Debian and Ubuntu, where apt reports it in advance; `dnf`, `pacman` and `apk` check it by themselves). If you see `error processing archive ... (--unpack)` or `No space left on device`, the disk is full. Check it with `df -h /`, get more space, then run the script again:
 
 | Where | How to enlarge the disk |
 |-------|-------------------------|
@@ -430,13 +464,15 @@ lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
 <details>
 <summary><b>The script stops with <code>[FAIL]</code></b></summary>
 
-The script shows apt's error lines right below the `[FAIL]` line. If an installation fails, it first repairs the package system (clears the package cache, then `dpkg --configure -a` and `apt-get -f install`) and retries once. This also fixes damaged downloads. At start-up it also repairs packages left half-installed, damaged or with missing dependencies by an earlier run, and at the end it checks the package system again: if something is still wrong, it ends with **Sandbox ready, with warnings** instead of **Sandbox ready!** The full details are in the log:
+The script shows the package manager's error lines right below the `[FAIL]` line. If an installation fails, it clears the package cache and retries once, which also fixes damaged downloads; on Debian and Ubuntu it also repairs the package system first (`dpkg --configure -a` and `apt-get -f install`). On Debian and Ubuntu, at start-up it also repairs packages left half-installed, damaged or with missing dependencies by an earlier run, and at the end it checks the package system again: if something is still wrong, it ends with **Sandbox ready, with warnings** instead of **Sandbox ready!** The full details are in the log:
 
 ```bash
 tail -n 50 /var/log/setup-sandbox.log
 ```
 
-The most common cause is a network or DNS problem. Check with `ping -c 3 deb.debian.org` (on Ubuntu: `ping -c 3 archive.ubuntu.com`).
+The most common cause is a network or DNS problem. Check that the package mirror answers, e.g. `ping -c 3 deb.debian.org`, `archive.ubuntu.com`, `mirrors.fedoraproject.org`, `geo.mirror.pkgbuild.com` (Arch) or `dl-cdn.alpinelinux.org`.
+
+On **Arch Linux**, `signature is unknown trust` or `invalid or corrupted package (PGP signature)` mean an outdated keyring: run `pacman -Sy --needed archlinux-keyring`, then the script again.
 
 </details>
 
@@ -450,7 +486,7 @@ The rest of the installation continues anyway, and `speedtest-cli` is still avai
 <details>
 <summary><b>It looks stuck</b></summary>
 
-Watch the progress line: if the timer is still counting, the script is working. Some steps, like the system upgrade on a fresh system, can take several minutes. To see exactly what apt is doing, run it with `-v`, or follow the log from a second shell:
+Watch the progress line: if the timer is still counting, the script is working. Some steps, like the system upgrade on a fresh system, can take several minutes. To see exactly what the package manager is doing, run it with `-v`, or follow the log from a second shell:
 
 ```bash
 tail -f /var/log/setup-sandbox.log
