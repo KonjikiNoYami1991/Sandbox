@@ -55,7 +55,7 @@ You create the container however you like: the script only takes care of what go
 | Environment | LXC container on Proxmox VE (privileged or unprivileged) |
 | User | `root` |
 | Network | Internet access to download packages |
-| Resources | 1 vCPU, 512 MB RAM, 4 GB disk (8 GB if you install the `dev` group) |
+| Resources | 1 vCPU, 512 MB RAM, disk: 4 GB minimum, **8 GB recommended** for all groups |
 
 ## ⚡ Quick install
 
@@ -266,9 +266,20 @@ Some packages don't exist in your Debian release, or have been renamed. The scri
 </details>
 
 <details>
+<summary><b>Not enough disk space / <code>No space left on device</code></b></summary>
+
+Before installing, the script compares the space apt needs with the free space and stops if it is not enough. If you see `error processing archive ... (--unpack)` or `No space left on device`, the container disk is full. Check it with `df -h /`, then enlarge it from the Proxmox host and run the script again:
+
+```bash
+pct resize <CTID> rootfs +4G
+```
+
+</details>
+
+<details>
 <summary><b>The script stops with <code>[FAIL]</code></b></summary>
 
-The error details are in the log:
+The script shows apt's error lines right below the `[FAIL]` line. If an installation fails, it first repairs the package system (`dpkg --configure -a`, `apt-get -f install`) and retries once. The full details are in the log:
 
 ```bash
 tail -n 50 /var/log/setup-sandbox.log

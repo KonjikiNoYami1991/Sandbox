@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.0"
+SCRIPT_VERSION="1.3.1"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -118,6 +118,8 @@ STATUS_FILE=""
 BG_PID=""
 CURSOR_HIDDEN=0
 STEP_TIMES=()
+LAST_RC=0      # exit code of the last run_step
+LAST_ERRORS="" # error lines of the last failed run_step
 
 cleanup() {
   if [[ -n "$BG_PID" ]]; then kill "$BG_PID" 2>/dev/null || true; fi
@@ -161,6 +163,8 @@ run_step() {
 
   log "RUN   $*"
   : >"$STATUS_FILE"
+  local log_start
+  log_start=$(wc -l <"$LOG_FILE" 2>/dev/null || echo 0)
 
   if [[ $VERBOSE -eq 1 ]]; then
     info "$msg: running '$*'"
@@ -205,17 +209,30 @@ run_step() {
   fi
 
   elapsed=$(fmt_time $((SECONDS - start)))
+  LAST_RC=$rc
   if [[ $rc -ne 0 ]]; then
-    local reason="exit code $rc"
+    local reason="exit code $rc" errors
     [[ $rc -eq 124 ]] && reason="timed out"
+    # The error lines of this step (apt "E:" lines, dpkg errors), or its last lines
+    errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null \
+      | grep -E '^(E:|W:)|dpkg: (error|dependency problems)|[Ee]rrors were encountered|Sub-process .* returned an error|No space left|failed to write|cannot copy extracted data' \
+      | tail -n 14 || true)"
+    [[ -n "$errors" ]] || errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null | tail -n 12 || true)"
+    LAST_ERRORS="$errors"
     if [[ $soft -eq 1 ]]; then
-      warn "$msg: failed after $elapsed ($reason), continuing. See $LOG_FILE"
+      warn "$msg: failed after $elapsed ($reason)."
+    else
+      clear_line
+      echo "$(stamp) ${C_RED}[FAIL]${C_RESET}  $msg: failed after $elapsed ($reason)." >&2
+    fi
+    if [[ -n "$errors" ]]; then
+      while IFS= read -r line; do echo "                              ${C_RED}|${C_RESET} $line" >&2; done <<<"$errors"
+    fi
+    if [[ $soft -eq 1 ]]; then
       STEP_TIMES+=("$(printf '%-34s %s' "$msg" "failed ($reason)")")
       return 0
     fi
-    echo "${C_DIM}---- last lines of $LOG_FILE ----${C_RESET}" >&2
-    tail -n 15 "$LOG_FILE" >&2 || true
-    die "$msg: failed after $elapsed ($reason)."
+    die "Stopped. Full log: $LOG_FILE"
   fi
   ok "$msg: done ${C_DIM}($elapsed)${C_RESET}"
   STEP_TIMES+=("$(printf '%-34s %s' "$msg" "$elapsed")")
@@ -354,13 +371,67 @@ if [[ $ASSUME_YES -eq 0 ]]; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
-APT_OPTS=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o APT::Status-Fd=3)
+APT_LOCK=(-o DPkg::Lock::Timeout=300)   # wait up to 5 minutes if another apt is running
+APT_OPTS=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o APT::Status-Fd=3 "${APT_LOCK[@]}")
+
+# Free space on / in MB
+free_mb() { df -Pm / | awk 'NR==2 {print $4}'; }
+
+disk_full_help() {
+  warn "Free space on /: $(free_mb) MB. To enlarge the disk, run on the Proxmox host:"
+  detail "pct resize <CTID> rootfs +4G"
+  detail "(replace <CTID> with this container's ID)"
+}
+
+# Space needed by an apt install/upgrade in MB (download + unpacked size),
+# read from apt's own summary. Prints 0 if it cannot be determined.
+apt_space_mb() {
+  LC_ALL=C apt-get --assume-no -o APT::Get::Show-Upgraded=false "$@" 2>/dev/null | awk '
+    function mb(v, u) { gsub(",", "", v); if (u ~ /^kB/) return v / 1024; if (u ~ /^GB/) return v * 1024; if (u ~ /^B/) return v / 1048576; return v }
+    /^Need to get/            { total += mb($4, $5) }
+    /^After this operation,/ && /used/ { total += mb($4, $5) }
+    END { printf "%d", total + 0.5 }'
+}
+
+# Stops with a clear message if the operation needs more space than is free
+check_space() {
+  local what="$1"; shift
+  local need free
+  need=$(apt_space_mb "$@" || echo 0)
+  free=$(free_mb)
+  [[ "${need:-0}" -gt 0 ]] || return 0
+  detail "Disk space: about $need MB needed, $free MB free"
+  if (( need + 200 > free )); then
+    disk_full_help
+    die "Not enough disk space for $what: about $need MB needed (+200 MB margin), $free MB free."
+  fi
+}
+
+# Runs an apt step; if it fails, repairs the package database and retries once
+apt_step() {
+  local msg="$1"; shift
+  run_step --soft "$msg" "$@"
+  [[ $LAST_RC -eq 0 ]] && return 0
+  if grep -q 'No space left' <<<"$LAST_ERRORS"; then
+    disk_full_help
+    die "The disk is full. Free some space or enlarge the container disk, then run the script again."
+  fi
+  warn "Trying to repair the package system and retry..."
+  run_step --soft "Repairing interrupted installations" dpkg --configure -a
+  run_step --soft "Fixing broken dependencies" apt-get -f install "${APT_OPTS[@]}"
+  run_step "$msg (retry)" "$@"
+}
 
 # --------------------------------------------------------------------------
 # 1. Package lists
 # --------------------------------------------------------------------------
 section "Updating package lists"
-run_step "Updating package lists" apt-get update -q -o APT::Status-Fd=3
+# Finish any installation left half-done (e.g. by an interrupted apt run)
+if [[ -n "$(dpkg --audit 2>/dev/null)" ]]; then
+  warn "The package system reports unfinished installations, repairing first."
+  run_step --soft "Repairing interrupted installations" dpkg --configure -a
+fi
+run_step "Updating package lists" apt-get update -q -o APT::Status-Fd=3 "${APT_LOCK[@]}"
 
 # --------------------------------------------------------------------------
 # 2. System upgrade
@@ -373,7 +444,8 @@ if [[ $DO_UPGRADE -eq 1 ]]; then
     STEP_TIMES+=("$(printf '%-34s %s' "System upgrade" "already up to date")")
   else
     detail "$UPGRADABLE packages to upgrade"
-    run_step "Upgrading the system" apt-get full-upgrade "${APT_OPTS[@]}"
+    check_space "the upgrade" full-upgrade
+    apt_step "Upgrading the system" apt-get full-upgrade "${APT_OPTS[@]}"
   fi
 fi
 
@@ -441,7 +513,8 @@ if [[ "${NEW_PKGS:-0}" -eq 0 ]]; then
   STEP_TIMES+=("$(printf '%-34s %s' "Packages" "already installed")")
 else
   detail "$NEW_PKGS packages to install (dependencies included)"
-  run_step "Installing packages" apt-get install "${APT_OPTS[@]}" --no-install-recommends "${TO_INSTALL[@]}"
+  check_space "the packages" install --no-install-recommends "${TO_INSTALL[@]}"
+  apt_step "Installing packages" apt-get install "${APT_OPTS[@]}" --no-install-recommends "${TO_INSTALL[@]}"
 fi
 
 # --------------------------------------------------------------------------
