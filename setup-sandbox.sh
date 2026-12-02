@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.1"
+SCRIPT_VERSION="1.3.2"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -215,8 +215,8 @@ run_step() {
     [[ $rc -eq 124 ]] && reason="timed out"
     # The error lines of this step (apt "E:" lines, dpkg errors), or its last lines
     errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null \
-      | grep -E '^(E:|W:)|dpkg: (error|dependency problems)|[Ee]rrors were encountered|Sub-process .* returned an error|No space left|failed to write|cannot copy extracted data' \
-      | tail -n 14 || true)"
+      | grep -A1 -E '^(E:|W:)|dpkg: (error|dependency problems)|[Ee]rrors were encountered|Sub-process .* returned an error|No space left|failed to write|cannot copy extracted data' \
+      | grep -v '^--$' | awk '!seen[$0]++' | tail -n 16 || true)"
     [[ -n "$errors" ]] || errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null | tail -n 12 || true)"
     LAST_ERRORS="$errors"
     if [[ $soft -eq 1 ]]; then
