@@ -28,7 +28,9 @@ You create the container however you like: the script only takes care of what go
 - [What gets installed](#-what-gets-installed)
 - [Options](#-options)
 - [Examples](#-examples)
+- [What you see while it runs](#-what-you-see-while-it-runs)
 - [First steps in the sandbox](#-first-steps-in-the-sandbox)
+- [Tools guide](docs/TOOLS.md) 📖
 - [LXC notes](#-lxc-notes)
 - [Troubleshooting](#-troubleshooting)
 - [License](#-license)
@@ -40,6 +42,9 @@ You create the container however you like: the script only takes care of what go
 - 🛡️ **Forgiving**: if a package doesn't exist in your Debian release, it is skipped with a warning and the installation carries on.
 - 🔁 **Re-runnable**: you can run it again safely, for example to add a group later.
 - 🪶 **Lightweight**: no Docker, no network-facing services, installs with `--no-install-recommends`.
+- 👀 **Always shows what it's doing**: live progress line with spinner, percentage, elapsed time and the package being processed; `-v` for the full apt output.
+- 🕒 **Timestamped**: every line shows date and time in your real local time zone, detected automatically.
+- ⏱️ **Never hangs**: commands that could stall have a time limit, and the script moves on.
 - 📝 **Traceable**: every step is logged to `/var/log/setup-sandbox.log`.
 
 ## 📋 Requirements
@@ -160,11 +165,13 @@ Besides the packages, the script:
 | Option | Description |
 |--------|-------------|
 | `-y`, `--yes` | Do not ask for confirmation |
+| `-v`, `--verbose` | Show the full apt output instead of the progress line |
 | `--skip-upgrade` | Skip the full system upgrade (`apt full-upgrade`) |
 | `--no-ookla` | Do not install the Ookla Speedtest client |
 | `--only <groups>` | Install only the given groups, comma separated |
 | `--exclude <groups>` | Skip the given groups, comma separated |
-| `--timezone <tz>` | Set the timezone, e.g. `Europe/London` |
+| `--timezone <tz>` | Set the time zone, e.g. `Europe/London`; `auto` detects it from the public IP |
+| `--keep-timezone` | Keep the system time zone, without detection |
 | `--list` | Show groups and packages, then exit |
 | `-h`, `--help` | Show the help |
 
@@ -198,6 +205,32 @@ Add a group later, without upgrading the system again:
 ./setup-sandbox.sh -y --skip-upgrade --only dev
 ```
 
+## 👀 What you see while it runs
+
+Every line carries date and time, and every long operation shows a live progress line:
+
+```text
+[2026-12-02 08:14:42] ==> [3/6] Installing packages
+[2026-12-02 08:14:42] [INFO]  Checking package availability...
+                              base       12 packages
+                              network    23 packages
+                              79 packages to install (dependencies included)
+⠴ Installing packages [1m12s] ████████░░░░░░░░░░░░  42%  Unpacking nmap-common (amd64)
+```
+
+When it finishes, it prints a summary with the duration of each step.
+
+**Time zone.** Timestamps use your real local time zone:
+
+- with `--timezone Europe/Rome` it uses that zone, and also sets it on the system;
+- without options, if the container is still on UTC (as fresh templates are), the zone is detected from your public IP address through `ipinfo.io`, with `ipapi.co` as fallback, and set on the system;
+- with `--keep-timezone` the system zone is kept and no external service is contacted.
+
+> [!NOTE]
+> Automatic detection sends a request from the container to `ipinfo.io` (or `ipapi.co`), which see your public IP address. If you'd rather avoid it, use `--timezone` or `--keep-timezone`.
+
+**Without a terminal** (for example with `pct exec`), the progress line is replaced by a status line every 15 seconds.
+
 ## 🏁 First steps in the sandbox
 
 | Command | What it does |
@@ -212,6 +245,8 @@ Add a group later, without upgrading the system again:
 | `nload` | Real-time network traffic |
 | `vnstat` | Historical traffic statistics |
 | `btop` | Interactive system monitor |
+
+📖 For all the tools, with practical commands, speed-test servers and public iperf3 servers, see the **[Tools guide](docs/TOOLS.md)**.
 
 ## 🐧 LXC notes
 
@@ -245,6 +280,17 @@ The most common cause is a network or DNS problem inside the container. Check wi
 <summary><b>The Ookla Speedtest download fails</b></summary>
 
 The rest of the installation continues anyway, and `speedtest-cli` is still available. You can try again later by re-running the script with `--skip-upgrade --only bandwidth`.
+
+</details>
+
+<details>
+<summary><b>It looks stuck</b></summary>
+
+Watch the progress line: if the timer is still counting, the script is working. Some steps, like the system upgrade on a fresh container, can take several minutes. To see exactly what apt is doing, run it with `-v`, or follow the log from a second shell:
+
+```bash
+tail -f /var/log/setup-sandbox.log
+```
 
 </details>
 

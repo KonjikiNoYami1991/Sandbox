@@ -28,7 +28,9 @@ Il container lo crei tu, come preferisci: lo script pensa solo a quello che c'è
 - [Cosa viene installato](#-cosa-viene-installato)
 - [Opzioni](#-opzioni)
 - [Esempi](#-esempi)
+- [Cosa vedi durante l'esecuzione](#-cosa-vedi-durante-lesecuzione)
 - [Primi passi nella sandbox](#-primi-passi-nella-sandbox)
+- [Guida agli strumenti](docs/TOOLS.it.md) 📖
 - [Note su LXC](#-note-su-lxc)
 - [Risoluzione problemi](#-risoluzione-problemi)
 - [Licenza](#-licenza)
@@ -40,6 +42,9 @@ Il container lo crei tu, come preferisci: lo script pensa solo a quello che c'è
 - 🛡️ **Tollerante**: se un pacchetto non esiste nella tua versione di Debian, viene saltato con un avviso e l'installazione prosegue.
 - 🔁 **Rilanciabile**: puoi eseguirlo più volte senza effetti collaterali, ad esempio per aggiungere un gruppo in un secondo momento.
 - 🪶 **Leggero**: niente Docker, niente servizi esposti in rete, installazione con `--no-install-recommends`.
+- 👀 **Mostra sempre cosa sta facendo**: riga di avanzamento live con spinner, percentuale, tempo trascorso e pacchetto in lavorazione; `-v` per l'output completo di apt.
+- 🕒 **Con data e ora**: ogni riga riporta data e ora nel tuo fuso orario reale, rilevato in automatico.
+- ⏱️ **Non si pianta**: i comandi che potrebbero bloccarsi hanno un tempo massimo, e lo script prosegue.
 - 📝 **Tracciabile**: ogni operazione viene registrata in `/var/log/setup-sandbox.log`.
 
 ## 📋 Requisiti
@@ -160,11 +165,13 @@ Oltre ai pacchetti, lo script:
 | Opzione | Descrizione |
 |---------|-------------|
 | `-y`, `--yes` | Non chiede conferma |
+| `-v`, `--verbose` | Mostra l'output completo di apt invece della riga di avanzamento |
 | `--skip-upgrade` | Salta l'aggiornamento completo del sistema (`apt full-upgrade`) |
 | `--no-ookla` | Non installa il client Ookla Speedtest |
 | `--only <gruppi>` | Installa solo i gruppi indicati, separati da virgola |
 | `--exclude <gruppi>` | Esclude i gruppi indicati, separati da virgola |
-| `--timezone <tz>` | Imposta il fuso orario, es. `Europe/Rome` |
+| `--timezone <tz>` | Imposta il fuso orario, es. `Europe/Rome`; `auto` lo rileva dall'IP pubblico |
+| `--keep-timezone` | Mantiene il fuso orario del sistema, senza rilevamento |
 | `--list` | Mostra gruppi e pacchetti, poi esce |
 | `-h`, `--help` | Mostra l'aiuto |
 
@@ -198,6 +205,32 @@ Aggiungere un gruppo in un secondo momento, senza rifare l'aggiornamento del sis
 ./setup-sandbox.sh -y --skip-upgrade --only dev
 ```
 
+## 👀 Cosa vedi durante l'esecuzione
+
+Ogni riga riporta data e ora, e ogni operazione lunga mostra una riga di avanzamento live:
+
+```text
+[2026-12-02 08:14:42] ==> [3/6] Installing packages
+[2026-12-02 08:14:42] [INFO]  Checking package availability...
+                              base       12 packages
+                              network    23 packages
+                              79 packages to install (dependencies included)
+⠴ Installing packages [1m12s] ████████░░░░░░░░░░░░  42%  Unpacking nmap-common (amd64)
+```
+
+Alla fine stampa un riepilogo con la durata di ogni fase.
+
+**Fuso orario.** Data e ora usano il tuo fuso orario reale:
+
+- con `--timezone Europe/Rome` usa quel fuso, e lo imposta anche nel sistema;
+- senza opzioni, se il container è ancora in UTC (come i template appena creati), il fuso viene rilevato dal tuo IP pubblico tramite `ipinfo.io`, con `ipapi.co` come riserva, e impostato nel sistema;
+- con `--keep-timezone` resta il fuso del sistema e non viene contattato nessun servizio esterno.
+
+> [!NOTE]
+> Il rilevamento automatico invia una richiesta dal container a `ipinfo.io` (o `ipapi.co`), che vedono il tuo indirizzo IP pubblico. Se preferisci evitarlo, usa `--timezone` o `--keep-timezone`.
+
+**Senza terminale** (ad esempio con `pct exec`), la riga di avanzamento è sostituita da una riga di stato ogni 15 secondi.
+
 ## 🏁 Primi passi nella sandbox
 
 | Comando | Cosa fa |
@@ -212,6 +245,8 @@ Aggiungere un gruppo in un secondo momento, senza rifare l'aggiornamento del sis
 | `nload` | Traffico di rete in tempo reale |
 | `vnstat` | Statistiche storiche del traffico |
 | `btop` | Monitor di sistema interattivo |
+
+📖 Per tutti gli strumenti, con comandi pratici, server per gli speedtest e server iperf3 pubblici, vedi la **[Guida agli strumenti](docs/TOOLS.it.md)**.
 
 ## 🐧 Note su LXC
 
@@ -245,6 +280,17 @@ La causa più frequente è un problema di rete o di DNS nel container. Verifica 
 <summary><b>Il download di Ookla Speedtest fallisce</b></summary>
 
 Il resto dell'installazione prosegue comunque e `speedtest-cli` resta disponibile. Puoi riprovare più tardi rilanciando lo script con `--skip-upgrade --only bandwidth`.
+
+</details>
+
+<details>
+<summary><b>Sembra bloccato</b></summary>
+
+Guarda la riga di avanzamento: se il contatore del tempo va avanti, lo script sta lavorando. Alcune fasi, come l'aggiornamento del sistema su un container appena creato, possono richiedere diversi minuti. Per vedere esattamente cosa sta facendo apt, lancialo con `-v`, oppure segui il log da una seconda shell:
+
+```bash
+tail -f /var/log/setup-sandbox.log
+```
 
 </details>
 

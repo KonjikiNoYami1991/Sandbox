@@ -5,26 +5,16 @@
 # sandbox with networking, diagnostics and everyday CLI tools.
 #
 # Supported: Debian 12 (bookworm), Debian 13 (trixie). Run as root.
-#
-# Usage: ./setup-sandbox.sh [options]
-#   -y, --yes            Do not ask for confirmation
-#   --skip-upgrade       Do not run apt full-upgrade
-#   --no-ookla           Do not install the official Ookla Speedtest CLI
-#   --only <groups>      Install only these groups (comma separated)
-#   --exclude <groups>   Skip these groups (comma separated)
-#   --timezone <tz>      Set the timezone (e.g. Europe/Rome)
-#   --list               Show the package groups and exit
-#   -h, --help           Show this help
-#
-# Extra packages can be added with: EXTRA_PACKAGES="pkg1 pkg2" ./setup-sandbox.sh
+# Run with --help for the available options.
 #
 # Licensed under the MIT License. See LICENSE.
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.0.0"
+SCRIPT_VERSION="1.2.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
+HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
 
 # --------------------------------------------------------------------------
 # Package groups
@@ -44,19 +34,48 @@ GROUP_ORDER=(base network bandwidth web system tools dev)
 # --------------------------------------------------------------------------
 # Output helpers
 # --------------------------------------------------------------------------
-if [[ -t 1 ]]; then
-  C_RESET=$'\e[0m'; C_RED=$'\e[31m'; C_GREEN=$'\e[32m'; C_YELLOW=$'\e[33m'; C_BLUE=$'\e[34m'
+IS_TTY=0
+[[ -t 1 ]] && IS_TTY=1
+
+if [[ $IS_TTY -eq 1 ]]; then
+  C_RESET=$'\e[0m'; C_BOLD=$'\e[1m'; C_DIM=$'\e[2m'
+  C_RED=$'\e[31m'; C_GREEN=$'\e[32m'; C_YELLOW=$'\e[33m'; C_BLUE=$'\e[34m'; C_CYAN=$'\e[36m'
 else
-  C_RESET=""; C_RED=""; C_GREEN=""; C_YELLOW=""; C_BLUE=""
+  C_RESET=""; C_BOLD=""; C_DIM=""; C_RED=""; C_GREEN=""; C_YELLOW=""; C_BLUE=""; C_CYAN=""
 fi
 
-log()   { echo "$(date '+%F %T') $*" >>"$LOG_FILE" 2>/dev/null || true; }
-info()  { echo "${C_BLUE}[INFO]${C_RESET}  $*"; log "INFO  $*"; }
-ok()    { echo "${C_GREEN}[ OK ]${C_RESET}  $*"; log "OK    $*"; }
-warn()  { echo "${C_YELLOW}[WARN]${C_RESET}  $*"; log "WARN  $*"; }
-die()   { echo "${C_RED}[FAIL]${C_RESET}  $*" >&2; log "FAIL  $*"; exit 1; }
+# Spinner and bar: Unicode if the locale supports it, ASCII otherwise
+if [[ "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" =~ [Uu][Tt][Ff]-?8 ]]; then
+  SPINNER=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏); BAR_FULL="█"; BAR_EMPTY="░"
+else
+  SPINNER=('|' '/' '-' "\\"); BAR_FULL="#"; BAR_EMPTY="."
+fi
 
-trap 'die "Error on line $LINENO (exit code $?). See $LOG_FILE"' ERR
+# Timestamps use the TZ variable, set below to the real local time zone
+ts()     { date '+%Y-%m-%d %H:%M:%S'; }
+stamp()  { printf '%s[%s]%s' "$C_DIM" "$(ts)" "$C_RESET"; }
+strip_ansi() { sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g'; }
+log()    { echo "$(date '+%F %T %Z') $*" | strip_ansi >>"$LOG_FILE" 2>/dev/null || true; }
+info()   { echo "$(stamp) ${C_BLUE}[INFO]${C_RESET}  $*"; log "INFO  $*"; }
+ok()     { echo "$(stamp) ${C_GREEN}[ OK ]${C_RESET}  $*"; log "OK    $*"; }
+warn()   { echo "$(stamp) ${C_YELLOW}[WARN]${C_RESET}  $*"; log "WARN  $*"; }
+detail() { echo "                              ${C_DIM}$*${C_RESET}"; log "      $*"; }
+clear_line() { if [[ $IS_TTY -eq 1 ]]; then printf '\r\e[K'; fi; }
+die()    { clear_line; echo "$(stamp) ${C_RED}[FAIL]${C_RESET}  $*" >&2; log "FAIL  $*"; exit 1; }
+
+section() {
+  CURRENT_STEP=$((CURRENT_STEP + 1))
+  echo
+  echo "$(stamp) ${C_BOLD}${C_CYAN}==> [$CURRENT_STEP/$TOTAL_STEPS] $*${C_RESET}"
+  log "===== [$CURRENT_STEP/$TOTAL_STEPS] $*"
+}
+
+fmt_time() {
+  local s=$1
+  if (( s >= 3600 )); then printf '%dh%02dm%02ds' $((s / 3600)) $((s % 3600 / 60)) $((s % 60))
+  elif (( s >= 60 )); then printf '%dm%02ds' $((s / 60)) $((s % 60))
+  else printf '%ds' "$s"; fi
+}
 
 usage() {
   cat <<'EOF_USAGE'
@@ -64,11 +83,14 @@ setup-sandbox.sh - turn a Debian Proxmox LXC container into a sandbox
 
 Usage: setup-sandbox.sh [options]
   -y, --yes            Do not ask for confirmation
+  -v, --verbose        Show the full apt output instead of the progress line
   --skip-upgrade       Do not run apt full-upgrade
   --no-ookla           Do not install the official Ookla Speedtest CLI
   --only <groups>      Install only these groups (comma separated)
   --exclude <groups>   Skip these groups (comma separated)
-  --timezone <tz>      Set the timezone (e.g. Europe/Rome)
+  --timezone <tz>      Set the time zone (e.g. Europe/Rome), or 'auto' to
+                       detect it from the public IP address
+  --keep-timezone      Keep the system time zone, no detection
   --list               Show the package groups and exit
   -h, --help           Show this help
 
@@ -83,29 +105,195 @@ list_groups() {
 }
 
 # --------------------------------------------------------------------------
+# Progress display for long-running commands
+#
+# run_step [--soft] "Description" command [args...]
+#   - command output goes to the log file (or to the screen with --verbose)
+#   - apt commands report their progress on file descriptor 3
+#     (-o APT::Status-Fd=3): it is parsed to show a percentage and the
+#     package being processed; otherwise the last log line is shown
+#   - --soft: a failure is reported as a warning and the script continues
+# --------------------------------------------------------------------------
+STATUS_FILE=""
+BG_PID=""
+CURSOR_HIDDEN=0
+STEP_TIMES=()
+
+cleanup() {
+  if [[ -n "$BG_PID" ]]; then kill "$BG_PID" 2>/dev/null || true; fi
+  if [[ $CURSOR_HIDDEN -eq 1 ]]; then printf '\e[?25h'; fi
+  if [[ -n "$STATUS_FILE" ]]; then rm -f "$STATUS_FILE"; fi
+}
+trap cleanup EXIT
+trap 'echo; die "Interrupted by user."' INT TERM
+trap 'die "Error on line $LINENO (exit code $?). See $LOG_FILE"' ERR
+
+# Prints "<percent>|<description>" for the running step
+progress_info() {
+  local line kind pct desc
+  line="$(tail -n 1 "$STATUS_FILE" 2>/dev/null || true)"
+  if [[ -n "$line" ]]; then
+    IFS=: read -r kind _ pct desc <<<"$line" || true
+    if [[ "$kind" == "pmstatus" || "$kind" == "dlstatus" ]]; then
+      printf '%s|%s' "${pct%%.*}" "$desc"
+      return 0
+    fi
+  fi
+  line="$(tail -n 5 "$LOG_FILE" 2>/dev/null | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1 || true)"
+  printf '|%s' "$line"
+}
+
+progress_bar() {
+  local pct=$1 width=20 filled bar="" i
+  (( pct > 100 )) && pct=100
+  filled=$((pct * width / 100))
+  for ((i = 0; i < width; i++)); do
+    if (( i < filled )); then bar+="$BAR_FULL"; else bar+="$BAR_EMPTY"; fi
+  done
+  printf '%s %3d%%' "$bar" "$pct"
+}
+
+run_step() {
+  local soft=0
+  if [[ "$1" == "--soft" ]]; then soft=1; shift; fi
+  local msg="$1"; shift
+  local start=$SECONDS rc=0 elapsed
+
+  log "RUN   $*"
+  : >"$STATUS_FILE"
+
+  if [[ $VERBOSE -eq 1 ]]; then
+    info "$msg: running '$*'"
+    "$@" 3>"$STATUS_FILE" 2>&1 | tee -a "$LOG_FILE" || rc=$?
+  else
+    if [[ $IS_TTY -eq 0 ]]; then info "$msg..."; fi
+    "$@" >>"$LOG_FILE" 2>&1 3>"$STATUS_FILE" &
+    BG_PID=$!
+
+    local frame=0 last_beat=$SECONDS cols pi pct desc line
+    if [[ $IS_TTY -eq 1 ]]; then printf '\e[?25l'; CURSOR_HIDDEN=1; fi
+
+    while kill -0 "$BG_PID" 2>/dev/null; do
+      elapsed=$(fmt_time $((SECONDS - start)))
+      pi="$(progress_info)"
+      pct="${pi%%|*}"; desc="${pi#*|}"
+
+      if [[ $IS_TTY -eq 1 ]]; then
+        cols=$(tput cols 2>/dev/null || echo 80)
+        line="${SPINNER[frame % ${#SPINNER[@]}]} $msg [$elapsed]"
+        if [[ "$pct" =~ ^[0-9]+$ ]]; then line+=" $(progress_bar "$pct")"; fi
+        if [[ -n "$desc" ]]; then line+="  $desc"; fi
+        printf '\r\e[K%s' "${line:0:$((cols - 1))}"
+        frame=$((frame + 1))
+        sleep 0.2
+      else
+        if (( SECONDS - last_beat >= HEARTBEAT_SECONDS )); then
+          line="$(ts)        ... $msg, still working [$elapsed]"
+          if [[ "$pct" =~ ^[0-9]+$ ]]; then line+=" ${pct}%"; fi
+          if [[ -n "$desc" ]]; then line+=" - $desc"; fi
+          echo "$line"
+          last_beat=$SECONDS
+        fi
+        sleep 1
+      fi
+    done
+
+    wait "$BG_PID" || rc=$?
+    BG_PID=""
+    clear_line
+    if [[ $CURSOR_HIDDEN -eq 1 ]]; then printf '\e[?25h'; CURSOR_HIDDEN=0; fi
+  fi
+
+  elapsed=$(fmt_time $((SECONDS - start)))
+  if [[ $rc -ne 0 ]]; then
+    local reason="exit code $rc"
+    [[ $rc -eq 124 ]] && reason="timed out"
+    if [[ $soft -eq 1 ]]; then
+      warn "$msg: failed after $elapsed ($reason), continuing. See $LOG_FILE"
+      STEP_TIMES+=("$(printf '%-34s %s' "$msg" "failed ($reason)")")
+      return 0
+    fi
+    echo "${C_DIM}---- last lines of $LOG_FILE ----${C_RESET}" >&2
+    tail -n 15 "$LOG_FILE" >&2 || true
+    die "$msg: failed after $elapsed ($reason)."
+  fi
+  ok "$msg: done ${C_DIM}($elapsed)${C_RESET}"
+  STEP_TIMES+=("$(printf '%-34s %s' "$msg" "$elapsed")")
+}
+
+# --------------------------------------------------------------------------
 # Arguments
 # --------------------------------------------------------------------------
 ASSUME_YES=0
+VERBOSE=0
 DO_UPGRADE=1
 DO_OOKLA=1
 ONLY=""
 EXCLUDE=""
 TIMEZONE=""
+KEEP_TZ=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -y|--yes)       ASSUME_YES=1 ;;
+    -v|--verbose)   VERBOSE=1 ;;
     --skip-upgrade) DO_UPGRADE=0 ;;
     --no-ookla)     DO_OOKLA=0 ;;
     --only)         ONLY="${2:?--only needs a value}"; shift ;;
     --exclude)      EXCLUDE="${2:?--exclude needs a value}"; shift ;;
     --timezone)     TIMEZONE="${2:?--timezone needs a value}"; shift ;;
+    --keep-timezone) KEEP_TZ=1 ;;
     --list)         list_groups; exit 0 ;;
     -h|--help)      usage; exit 0 ;;
     *)              usage; die "Unknown option: $1" ;;
   esac
   shift
 done
+
+# --------------------------------------------------------------------------
+# Time zone: all timestamps use the real local time zone
+#   --timezone <tz>   use that zone
+#   --timezone auto   detect it from the public IP address
+#   --keep-timezone   keep the system zone
+#   (default)         keep the system zone, or detect it when the system
+#                     is still on UTC, as fresh LXC templates are
+# --------------------------------------------------------------------------
+current_timezone() {
+  local tz=""
+  if [[ -r /etc/timezone ]]; then tz="$(head -n 1 /etc/timezone)"; fi
+  if [[ -z "$tz" && -L /etc/localtime ]]; then tz="$(readlink /etc/localtime | sed 's|.*/zoneinfo/||')"; fi
+  echo "${tz:-UTC}"
+}
+
+detect_timezone() {
+  local url tz
+  for url in https://ipinfo.io/timezone https://ipapi.co/timezone; do
+    if command -v curl >/dev/null 2>&1; then
+      tz="$(curl -fsS --max-time 5 "$url" 2>/dev/null || true)"
+    elif command -v wget >/dev/null 2>&1; then
+      tz="$(wget -qO- -T 5 "$url" 2>/dev/null || true)"
+    else
+      return 1
+    fi
+    tz="$(echo "$tz" | tr -d '[:space:]')"
+    if [[ "$tz" =~ ^[A-Za-z_]+(/[A-Za-z0-9_+-]+)+$ ]]; then echo "$tz"; return 0; fi
+  done
+  return 1
+}
+
+SYSTEM_TZ="$(current_timezone)"
+TARGET_TZ="$SYSTEM_TZ"
+TZ_SOURCE="system setting"
+if [[ -n "$TIMEZONE" && "$TIMEZONE" != "auto" ]]; then
+  TARGET_TZ="$TIMEZONE"; TZ_SOURCE="--timezone"
+elif [[ $KEEP_TZ -eq 0 && ( "$TIMEZONE" == "auto" || "$SYSTEM_TZ" =~ ^(Etc/)?(UTC|UCT|Universal|Zulu|GMT)$ ) ]]; then
+  if DETECTED_TZ="$(detect_timezone)"; then
+    TARGET_TZ="$DETECTED_TZ"; TZ_SOURCE="detected from public IP"
+  else
+    TZ_SOURCE="system setting, detection failed"
+  fi
+fi
+export TZ="$TARGET_TZ"
 
 # --------------------------------------------------------------------------
 # Pre-flight checks
@@ -124,8 +312,8 @@ VIRT="$(systemd-detect-virt 2>/dev/null || echo unknown)"
 [[ "$VIRT" == "lxc" ]] || warn "Not running inside LXC (detected: $VIRT). Continuing anyway."
 
 : >"$LOG_FILE" 2>/dev/null || LOG_FILE=/dev/null
+STATUS_FILE="$(mktemp)"
 
-# Validate and resolve groups
 for g in ${ONLY//,/ } ${EXCLUDE//,/ }; do
   [[ -n "${GROUPS_PKGS[$g]+x}" ]] || die "Unknown group: $g (use --list)."
 done
@@ -139,10 +327,22 @@ done
 # 'base' is always needed (certificates, gnupg, locales...)
 [[ " ${SELECTED[*]} " == *" base "* ]] || SELECTED=(base "${SELECTED[@]}")
 
+INSTALL_OOKLA=0
+if [[ $DO_OOKLA -eq 1 && " ${SELECTED[*]} " == *" bandwidth "* ]]; then INSTALL_OOKLA=1; fi
+
+# Steps: lists, [upgrade], packages, [ookla], configuration, cleanup
+TOTAL_STEPS=$((4 + DO_UPGRADE + INSTALL_OOKLA))
+CURRENT_STEP=0
+SCRIPT_START=$SECONDS
+
 echo
-info "setup-sandbox v$SCRIPT_VERSION on ${PRETTY_NAME:-Debian} ($VIRT)"
-info "Groups: ${SELECTED[*]}"
-[[ -n "${EXTRA_PACKAGES:-}" ]] && info "Extra packages: $EXTRA_PACKAGES"
+echo "${C_BOLD}Proxmox LXC Sandbox setup v$SCRIPT_VERSION${C_RESET}"
+info "Started: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%:z)')"
+info "Time zone: $TARGET_TZ ($TZ_SOURCE)"
+info "System:  ${PRETTY_NAME:-Debian} ($VIRT, $(uname -m))"
+info "Groups:  ${SELECTED[*]}"
+if [[ -n "${EXTRA_PACKAGES:-}" ]]; then info "Extra:   $EXTRA_PACKAGES"; fi
+info "Upgrade: $([[ $DO_UPGRADE -eq 1 ]] && echo yes || echo no) | Ookla: $([[ $INSTALL_OOKLA -eq 1 ]] && echo yes || echo no) | Log: $LOG_FILE"
 if [[ $ASSUME_YES -eq 0 ]]; then
   # Read from the terminal, so confirmation also works with "curl ... | bash"
   if [[ -r /dev/tty ]]; then
@@ -154,17 +354,27 @@ if [[ $ASSUME_YES -eq 0 ]]; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
-APT_OPTS=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+APT_OPTS=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o APT::Status-Fd=3)
 
 # --------------------------------------------------------------------------
-# 1. System update
+# 1. Package lists
 # --------------------------------------------------------------------------
-info "Updating package lists..."
-apt-get update -q >>"$LOG_FILE" 2>&1
+section "Updating package lists"
+run_step "Updating package lists" apt-get update -q -o APT::Status-Fd=3
+
+# --------------------------------------------------------------------------
+# 2. System upgrade
+# --------------------------------------------------------------------------
 if [[ $DO_UPGRADE -eq 1 ]]; then
-  info "Upgrading the system (this may take a while)..."
-  apt-get full-upgrade "${APT_OPTS[@]}" >>"$LOG_FILE" 2>&1
-  ok "System upgraded."
+  section "Upgrading the system"
+  UPGRADABLE=$(apt-get -s full-upgrade 2>/dev/null | grep -c '^Inst ' || true)
+  if [[ "${UPGRADABLE:-0}" -eq 0 ]]; then
+    ok "System already up to date."
+    STEP_TIMES+=("$(printf '%-34s %s' "System upgrade" "already up to date")")
+  else
+    detail "$UPGRADABLE packages to upgrade"
+    run_step "Upgrading the system" apt-get full-upgrade "${APT_OPTS[@]}"
+  fi
 fi
 
 # Answer interactive debconf questions in advance
@@ -174,84 +384,132 @@ wireshark-common wireshark-common/install-setuid boolean false
 EOF
 
 # --------------------------------------------------------------------------
-# 2. Packages
+# 3. Packages
 # --------------------------------------------------------------------------
-pkg_available() {
-  local cand
-  cand="$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2}')"
-  [[ -n "$cand" && "$cand" != "(none)" ]]
+section "Installing packages"
+
+# Every package that has an installation candidate, in a single apt call
+declare -A AVAILABLE=()
+load_available() {
+  local p
+  while read -r p; do AVAILABLE[$p]=1; done < <(
+    apt-cache policy "$@" 2>/dev/null | awk '
+      /^[^ ].*:$/   { name = substr($0, 1, length($0) - 1); sub(/:.*/, "", name) }
+      /Candidate:/  { if ($2 != "(none)") print name }'
+  )
 }
+pkg_available() { [[ -n "${AVAILABLE[$1]+x}" ]]; }
 
 TO_INSTALL=()
 SKIPPED=()
-for g in "${SELECTED[@]}"; do
-  for p in ${GROUPS_PKGS[$g]}; do
-    if pkg_available "$p"; then TO_INSTALL+=("$p"); else SKIPPED+=("$p"); fi
+check_group() {
+  local name="$1"; shift
+  local found=0 total=0 p
+  for p in "$@"; do
+    total=$((total + 1))
+    if pkg_available "$p"; then TO_INSTALL+=("$p"); found=$((found + 1)); else SKIPPED+=("$p"); fi
   done
-done
-for p in ${EXTRA_PACKAGES:-}; do
-  if pkg_available "$p"; then TO_INSTALL+=("$p"); else SKIPPED+=("$p"); fi
-done
+  if (( found == total )); then
+    detail "$(printf '%-10s %2d packages' "$name" "$total")"
+  else
+    detail "$(printf '%-10s %2d of %d packages available' "$name" "$found" "$total")"
+  fi
+}
 
-info "Installing ${#TO_INSTALL[@]} packages..."
-apt-get install "${APT_OPTS[@]}" --no-install-recommends "${TO_INSTALL[@]}" >>"$LOG_FILE" 2>&1
-ok "Packages installed."
-[[ ${#SKIPPED[@]} -gt 0 ]] && warn "Not available on this release, skipped: ${SKIPPED[*]}"
+info "Checking package availability..."
+ALL_PKGS=()
+for g in "${SELECTED[@]}"; do
+  # shellcheck disable=SC2206
+  ALL_PKGS+=(${GROUPS_PKGS[$g]})
+done
+# shellcheck disable=SC2206
+ALL_PKGS+=(${EXTRA_PACKAGES:-})
+load_available "${ALL_PKGS[@]}"
+for g in "${SELECTED[@]}"; do
+  # shellcheck disable=SC2086
+  check_group "$g" ${GROUPS_PKGS[$g]}
+done
+if [[ -n "${EXTRA_PACKAGES:-}" ]]; then
+  # shellcheck disable=SC2086
+  check_group "extra" $EXTRA_PACKAGES
+fi
+if [[ ${#SKIPPED[@]} -gt 0 ]]; then warn "Not available on this release, skipped: ${SKIPPED[*]}"; fi
+
+NEW_PKGS=$(apt-get -s install --no-install-recommends "${TO_INSTALL[@]}" 2>/dev/null | grep -c '^Inst ' || true)
+if [[ "${NEW_PKGS:-0}" -eq 0 ]]; then
+  ok "All selected packages are already installed."
+  STEP_TIMES+=("$(printf '%-34s %s' "Packages" "already installed")")
+else
+  detail "$NEW_PKGS packages to install (dependencies included)"
+  run_step "Installing packages" apt-get install "${APT_OPTS[@]}" --no-install-recommends "${TO_INSTALL[@]}"
+fi
 
 # --------------------------------------------------------------------------
-# 3. Official Ookla Speedtest CLI (as 'speedtest-ookla', so it does not
-#    clash with Debian's 'speedtest-cli')
+# 4. Official Ookla Speedtest CLI, installed as 'speedtest-ookla' so it
+#    does not clash with Debian's 'speedtest-cli'
 # --------------------------------------------------------------------------
-if [[ $DO_OOKLA -eq 1 && " ${SELECTED[*]} " == *" bandwidth "* ]]; then
+if [[ $INSTALL_OOKLA -eq 1 ]]; then
+  section "Installing Ookla Speedtest CLI"
   case "$(uname -m)" in
-    x86_64)  OOKLA_ARCH="x86_64" ;;
-    aarch64) OOKLA_ARCH="aarch64" ;;
-    armv7l)  OOKLA_ARCH="armhf" ;;
+    x86_64)    OOKLA_ARCH="x86_64" ;;
+    aarch64)   OOKLA_ARCH="aarch64" ;;
+    armv7l)    OOKLA_ARCH="armhf" ;;
     i686|i386) OOKLA_ARCH="i386" ;;
-    *)       OOKLA_ARCH="" ;;
+    *)         OOKLA_ARCH="" ;;
   esac
   if [[ -z "$OOKLA_ARCH" ]]; then
-    warn "Ookla Speedtest: unsupported architecture $(uname -m), skipped."
+    warn "Unsupported architecture $(uname -m), skipped."
   else
-    info "Installing Ookla Speedtest CLI v$OOKLA_VERSION..."
-    tmp="$(mktemp -d)"
-    url="https://install.speedtest.net/app/cli/ookla-speedtest-${OOKLA_VERSION}-linux-${OOKLA_ARCH}.tgz"
-    if curl -fsSL --retry 3 "$url" -o "$tmp/ookla.tgz" >>"$LOG_FILE" 2>&1 \
-       && tar -xzf "$tmp/ookla.tgz" -C "$tmp" speedtest >>"$LOG_FILE" 2>&1; then
-      install -m 0755 "$tmp/speedtest" /usr/local/bin/speedtest-ookla
-      ok "Ookla Speedtest installed as 'speedtest-ookla'."
+    OOKLA_TMP="$(mktemp -d)"
+    OOKLA_URL="https://install.speedtest.net/app/cli/ookla-speedtest-${OOKLA_VERSION}-linux-${OOKLA_ARCH}.tgz"
+    detail "$OOKLA_URL"
+    run_step --soft "Downloading Ookla Speedtest" \
+      curl -fSL --retry 3 --connect-timeout 15 --max-time 300 "$OOKLA_URL" -o "$OOKLA_TMP/ookla.tgz"
+    if [[ -s "$OOKLA_TMP/ookla.tgz" ]] && tar -xzf "$OOKLA_TMP/ookla.tgz" -C "$OOKLA_TMP" speedtest >>"$LOG_FILE" 2>&1; then
+      install -m 0755 "$OOKLA_TMP/speedtest" /usr/local/bin/speedtest-ookla
+      ok "Installed as 'speedtest-ookla' (v$OOKLA_VERSION)."
     else
-      warn "Ookla Speedtest download failed, skipped (Debian's 'speedtest-cli' is still available)."
+      warn "Ookla Speedtest not installed (Debian's 'speedtest-cli' is still available)."
     fi
-    rm -rf "$tmp"
+    rm -rf "$OOKLA_TMP"
   fi
 fi
 
 # --------------------------------------------------------------------------
-# 4. Small system tweaks
+# 5. Configuration
+#    Every command that could hang has a time limit, so the script
+#    always moves on.
 # --------------------------------------------------------------------------
+section "Configuring the system"
+
 # Locale: make sure en_US.UTF-8 exists, keep any locale already configured
-if [[ -f /etc/locale.gen ]] && ! locale -a 2>/dev/null | grep -qi '^en_US\.utf8$'; then
+info "Checking locale en_US.UTF-8..."
+if [[ -f /etc/locale.gen ]] && ! locale -a 2>/dev/null | grep -qi '^en_US\.utf-\?8$'; then
   sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
-  locale-gen >>"$LOG_FILE" 2>&1 && ok "Locale en_US.UTF-8 generated."
+  run_step --soft "Generating locale en_US.UTF-8" timeout 180 locale-gen
+else
+  ok "Locale en_US.UTF-8 already available."
 fi
 
-if [[ -n "$TIMEZONE" ]]; then
-  if [[ -f "/usr/share/zoneinfo/$TIMEZONE" ]]; then
-    ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
-    echo "$TIMEZONE" >/etc/timezone
-    ok "Timezone set to $TIMEZONE."
-  else
-    warn "Unknown timezone '$TIMEZONE', left unchanged."
-  fi
+if [[ "$TARGET_TZ" == "$SYSTEM_TZ" ]]; then
+  ok "Time zone: $SYSTEM_TZ (unchanged)."
+elif [[ -f "/usr/share/zoneinfo/$TARGET_TZ" ]]; then
+  ln -sf "/usr/share/zoneinfo/$TARGET_TZ" /etc/localtime
+  echo "$TARGET_TZ" >/etc/timezone
+  ok "Time zone set to $TARGET_TZ ($TZ_SOURCE)."
+else
+  warn "Unknown time zone '$TARGET_TZ', system left on $SYSTEM_TZ."
 fi
 
-# vnStat: start collecting traffic stats if installed
-if command -v vnstatd >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1; then
-  systemctl enable --now vnstat >>"$LOG_FILE" 2>&1 || true
+# vnStat: start collecting traffic statistics. --no-block queues the start
+# without waiting for it, so a slow service never blocks the script.
+if command -v vnstatd >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
+  info "Enabling vnStat traffic monitoring..."
+  run_step --soft "Enabling vnStat service" timeout 30 systemctl enable vnstat
+  run_step --soft "Starting vnStat service" timeout 30 systemctl restart --no-block vnstat
 fi
 
-# Helper command with a quick overview of the sandbox
+info "Installing helper command 'sandbox-info'..."
 cat >/usr/local/bin/sandbox-info <<'EOF'
 #!/usr/bin/env bash
 # Quick overview of this sandbox container.
@@ -269,15 +527,23 @@ echo
 echo "Try: speedtest-cli | speedtest-ookla | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
 EOF
 chmod 0755 /usr/local/bin/sandbox-info
+ok "Helper command 'sandbox-info' installed."
 
 # --------------------------------------------------------------------------
-# 5. Cleanup and summary
+# 6. Cleanup and summary
 # --------------------------------------------------------------------------
-apt-get autoremove -y -q >>"$LOG_FILE" 2>&1 || true
-apt-get clean
+section "Cleaning up"
+run_step --soft "Removing unused packages" timeout 600 apt-get autoremove "${APT_OPTS[@]}"
+run_step --soft "Cleaning APT cache" timeout 120 apt-get clean
 
 echo
-ok "Sandbox ready! Run 'sandbox-info' for an overview."
+echo "$(stamp) ${C_BOLD}${C_GREEN}Sandbox ready!${C_RESET} Total time: $(fmt_time $((SECONDS - SCRIPT_START)))"
+log "DONE  total $(fmt_time $((SECONDS - SCRIPT_START)))"
+for t in "${STEP_TIMES[@]}"; do detail "$t"; done
+echo
+info "Finished: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%:z)')"
+info "Run 'sandbox-info' for an overview of the container."
+info "Tools guide: https://github.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/blob/main/docs/TOOLS.md"
 info "Full log: $LOG_FILE"
 if [[ -f /var/run/reboot-required ]]; then
   warn "A reboot is recommended (pct reboot <CTID> from the Proxmox host)."

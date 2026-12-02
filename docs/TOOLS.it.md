@@ -1,0 +1,399 @@
+<div align="center">
+
+# 🧰 Guida agli strumenti
+
+**Comandi pratici per ogni strumento installato da Proxmox LXC Sandbox.**
+
+🇬🇧 [English](TOOLS.md) · 🇮🇹 **Italiano** · ⬅️ [Torna al README](../README.it.md)
+
+</div>
+
+---
+
+> [!IMPORTANT]
+> Scansiona, intercetta e metti sotto stress **solo reti e host tuoi o che hai il permesso di testare**. Strumenti come `nmap`, `hping3` e `tcpdump` sono strumenti di diagnostica legittimi, ma usarli contro terzi può essere illegale.
+
+In un container LXC di Proxmox l'interfaccia di rete di solito si chiama `eth0`. Sostituisci `eth0`, `192.168.1.0/24` e gli altri valori di esempio con i tuoi.
+
+## 📑 Indice
+
+- [Test di velocità](#-test-di-velocità)
+  - [Ookla Speedtest CLI](#ookla-speedtest-cli-speedtest-ookla)
+  - [speedtest-cli](#speedtest-cli)
+  - [Server di riferimento](#server-di-riferimento)
+  - [iperf3](#iperf3)
+- [Interfacce, indirizzi e rotte](#-interfacce-indirizzi-e-rotte)
+- [Connettività e percorso](#-connettività-e-percorso)
+- [DNS e domini](#-dns-e-domini)
+- [Scoperta della rete](#-scoperta-della-rete)
+- [Cattura dei pacchetti](#-cattura-dei-pacchetti)
+- [Porte, socket e connessioni dirette](#-porte-socket-e-connessioni-dirette)
+- [Monitoraggio del traffico](#-monitoraggio-del-traffico)
+- [HTTP, TLS e download](#-http-tls-e-download)
+- [Monitoraggio e debug del sistema](#-monitoraggio-e-debug-del-sistema)
+- [Terminale e file](#-terminale-e-file)
+- [Fonti](#-fonti)
+
+---
+
+## 📶 Test di velocità
+
+### Ookla Speedtest CLI (`speedtest-ookla`)
+
+Il client ufficiale di Ookla, l'azienda di speedtest.net. Lo script lo installa come `speedtest-ookla`, così non va in conflitto con `speedtest-cli` di Debian.
+
+**Primo avvio.** Ookla chiede di accettare la licenza e l'informativa sulla privacy. Accettale una volta passando entrambe le opzioni. L'accettazione viene poi ricordata per quell'utente, quindi le volte successive non le chiede più:
+
+```bash
+speedtest-ookla --accept-license --accept-gdpr
+```
+
+| Comando | Cosa fa |
+|---------|---------|
+| `speedtest-ookla` | Test sul server scelto in automatico da Ookla, di solito il più vicino |
+| `speedtest-ookla -L` | Elenco dei server vicini con il loro ID |
+| `speedtest-ookla -s 7839` | Test su un server preciso, indicato per ID |
+| `speedtest-ookla -o speedtest.example.net` | Test su un server indicato per nome host |
+| `speedtest-ookla --selection-details` | Mostra come è stato scelto il server (latenza di ogni candidato) |
+| `speedtest-ookla -I eth0` | Usa una specifica interfaccia di rete |
+| `speedtest-ookla -i 192.168.1.50` | Usa uno specifico indirizzo IP di origine |
+| `speedtest-ookla -u Mbps` | Unità fissa (`bps`, `kbps`, `Mbps`, `Gbps`, `B/s`, `kB/s`, `MB/s`, `GB/s`) |
+| `speedtest-ookla -a` | Unità automatica, in bit decimali (Mbps, Gbps...) |
+| `speedtest-ookla -p no` | Senza avanzamento live, output più pulito per i log |
+| `speedtest-ookla -f json-pretty` | Output JSON leggibile |
+| `speedtest-ookla -f csv --output-header` | Output CSV con intestazione, comodo per i fogli di calcolo |
+
+Altri formati per `-f`: `human-readable` (predefinito), `csv`, `tsv`, `json`, `jsonl`, `json-pretty`.
+
+Comandi pronti:
+
+```bash
+# Solo download, upload e latenza, in Mbps
+speedtest-ookla -f json | jq '{down_mbps: (.download.bandwidth*8/1e6), up_mbps: (.upload.bandwidth*8/1e6), ping_ms: .ping.latency}'
+```
+
+```bash
+# Aggiunge una riga CSV a un file, ad esempio da cron
+speedtest-ookla -f csv >> ~/speedtest-storico.csv
+```
+
+```bash
+# Lo stesso test su tre server, uno dopo l'altro
+for id in 7839 4302 27363; do speedtest-ookla -s "$id" -p no; done
+```
+
+> [!TIP]
+> Il link stampato alla fine (`Result URL`) apre il risultato su speedtest.net e si può condividere.
+
+### speedtest-cli
+
+Il client open source in Python, dai repository Debian. È comodo perché **elenca e permette di cercare l'intero catalogo dei server**, mentre `-L` di Ookla mostra solo quelli vicini.
+
+| Comando | Cosa fa |
+|---------|---------|
+| `speedtest-cli` | Test sul server migliore |
+| `speedtest-cli --simple` | Solo ping, download e upload |
+| `speedtest-cli --list` | Elenco dei server ordinati per distanza, con ID |
+| `speedtest-cli --list \| grep -i milan` | Cerca i server per città o nome del provider |
+| `speedtest-cli --server 7839` | Test su un server preciso, indicato per ID |
+| `speedtest-cli --no-upload` | Solo download |
+| `speedtest-cli --bytes` | Risultati in byte invece che in bit |
+| `speedtest-cli --secure` | Comunica con i server in HTTPS |
+| `speedtest-cli --share` | Genera un'immagine del risultato da condividere |
+| `speedtest-cli --json` | Output JSON |
+
+> [!NOTE]
+> Gli ID dei server sono gli stessi per i due client: puoi trovare un ID con `speedtest-cli --list` e usarlo con `speedtest-ookla -s`. Su connessioni veloci, da qualche centinaio di Mbps in su, il client Python può sottostimare la velocità. Per le linee in fibra da 1 Gbps o più, fidati di `speedtest-ookla`.
+
+### Server di riferimento
+
+Gli ID dei server cambiano nel tempo: i server vengono aggiunti, spostati e dismessi. Controllali sempre prima di farci affidamento:
+
+```bash
+speedtest-ookla -L
+```
+
+```bash
+speedtest-cli --list | grep -iE "milan|rome|roma"
+```
+
+**Italia (esempi).** Gli ID qui sotto vengono da test pubblicati dagli utenti sul forum FibraClick, non da un elenco ufficiale di Ookla. Alcuni potrebbero non essere raggiungibili da tutte le reti.
+
+| Città | Provider | ID |
+|-------|----------|----|
+| Milano | Fastweb | `7839` |
+| Milano | Vodafone | `4302` |
+| Milano | Wind Tre | `27363` |
+| Milano | CWNET (CPN) | `1434` |
+| Milano | Iliad | `65035` |
+| Milano | Sky Wifi | `50954` |
+| Milano | PVDataNet | `42070` |
+| Roma | Wind Tre | `29317` |
+| Roma | Vodafone | `11842` |
+| Roma | Iliad | `65036` |
+| Francoforte (DE) | Netprotect | `37567` |
+
+**Quale scegliere:**
+
+- **Il server del tuo provider** ti dice se ricevi la velocità che paghi, ed è quello che l'assistenza del provider ti chiederà di usare.
+- **Il server di un altro provider** mostra quanto bene il tuo provider è collegato al resto di internet. È più vicino all'uso reale.
+- **Un server all'estero**, come Francoforte, uno dei principali punti di interscambio europei, mostra le prestazioni internazionali.
+- Fai **almeno tre test**, in momenti diversi della giornata, e confrontali.
+
+### iperf3
+
+Misura la banda effettiva tra due macchine che controlli tu, ad esempio tra due container, tra la sandbox e il NAS, o tra due sedi collegate in VPN. A differenza di uno speedtest, misura **la tua** rete, non internet.
+
+Sulla macchina che riceve:
+
+```bash
+iperf3 -s
+```
+
+Sulla sandbox:
+
+| Comando | Cosa fa |
+|---------|---------|
+| `iperf3 -c 192.168.1.10` | Test TCP di 10 secondi, sandbox → server |
+| `iperf3 -c 192.168.1.10 -R` | Direzione inversa, server → sandbox |
+| `iperf3 -c 192.168.1.10 --bidir` | Entrambe le direzioni contemporaneamente |
+| `iperf3 -c 192.168.1.10 -P 4` | 4 flussi paralleli, utile per saturare i collegamenti veloci |
+| `iperf3 -c 192.168.1.10 -t 30` | Test di 30 secondi |
+| `iperf3 -c 192.168.1.10 -u -b 500M` | UDP a 500 Mbit/s, riporta jitter e pacchetti persi |
+| `iperf3 -c 192.168.1.10 -J` | Output JSON |
+| `iperf3 -c 192.168.1.10 -p 5202` | Porta diversa (predefinita `5201`) |
+
+**Server iperf3 pubblici.** Su internet esistono anche server iperf3 pubblici. Spesso sono occupati, perché molti accettano un test alla volta, e i loro indirizzi cambiano. Elenchi mantenuti dalla community:
+
+- [iperf3serverlist.net](https://iperf3serverlist.net/), il più completo
+- [R0GGER/public-iperf3-servers](https://github.com/R0GGER/public-iperf3-servers) su GitHub
+- [iperf.fr - server pubblici](https://iperf.fr/iperf-servers.php)
+
+Due esempi, da verificare su quegli elenchi prima dell'uso:
+
+```bash
+# HostKey, Milano, porta 5201
+iperf3 -c spd-itsrv.hostkey.com -p 5201
+```
+
+```bash
+# Scaleway, Parigi (Francia), porte 5200-5209
+iperf3 -c ping.online.net -p 5201
+```
+
+Se compare `the server is busy running a test`, aspetta un momento o prova un'altra porta o un altro server.
+
+---
+
+## 🔌 Interfacce, indirizzi e rotte
+
+| Comando | Cosa fa |
+|---------|---------|
+| `ip -br a` | Tutte le interfacce con i loro indirizzi, una per riga |
+| `ip -br link` | Stato delle interfacce (UP/DOWN) e indirizzo MAC |
+| `ip r` | Tabella di routing |
+| `ip route get 1.1.1.1` | Quale interfaccia e quale gateway servono per raggiungere un indirizzo |
+| `ip -6 r` | Tabella di routing IPv6 |
+| `ip neigh` | Tabella ARP / vicini |
+| `ip -s link show eth0` | Contatori dell'interfaccia: byte, pacchetti, errori, scarti |
+| `ifconfig` / `route -n` / `arp -n` / `netstat -rn` | Gli equivalenti classici di `net-tools` |
+| `ethtool eth0` | Velocità e duplex del collegamento (spesso limitato dentro un container) |
+| `ipcalc 192.168.1.0/24` | Rete, broadcast e intervallo di host di una sottorete |
+| `sipcalc 192.168.1.0/24` | Lo stesso, più dettagliato; supporta anche IPv6 |
+| `curl -s ifconfig.me` | Il tuo indirizzo IPv4 pubblico |
+| `curl -s -6 ifconfig.me` | Il tuo indirizzo IPv6 pubblico, se ne hai uno |
+
+---
+
+## 🧭 Connettività e percorso
+
+| Comando | Cosa fa |
+|---------|---------|
+| `ping -c 4 1.1.1.1` | 4 richieste ICMP echo |
+| `ping -c 100 -i 0.2 1.1.1.1` | 100 ping ogni 0,2 s, controllo rapido della perdita di pacchetti |
+| `ping -M do -s 1472 1.1.1.1` | Test MTU: 1472 + 28 byte di intestazione = 1500 byte, senza frammentazione |
+| `fping -a -g 192.168.1.0/24 2>/dev/null` | Quali host della sottorete rispondono al ping |
+| `fping -c 10 1.1.1.1 8.8.8.8 9.9.9.9` | Confronta più destinazioni in parallelo |
+| `mtr 1.1.1.1` | Traceroute live con perdita e latenza di ogni salto (`q` per uscire) |
+| `mtr -rwzc 100 1.1.1.1` | Report su 100 cicli con numeri AS, ottimo da girare all'assistenza |
+| `traceroute 1.1.1.1` | Traceroute classico (UDP) |
+| `traceroute -T -p 443 example.com` | Traceroute TCP sulla porta 443, passa la maggior parte dei firewall |
+| `tracepath 1.1.1.1` | Traceroute che scopre anche l'MTU del percorso |
+| `arping -c 3 192.168.1.1` | Ping di livello 2: verifica un host della rete locale anche se blocca l'ICMP |
+| `hping3 -S -p 443 -c 3 example.com` | Invia pacchetti TCP SYN alla porta 443, un "ping TCP" |
+
+> [!TIP]
+> In `mtr`, una perdita che compare su un salto intermedio ma **non** sui successivi di solito è solo un router che dà bassa priorità all'ICMP, non una perdita reale. Conta solo la perdita che prosegue fino all'ultimo salto.
+
+---
+
+## 🌐 DNS e domini
+
+| Comando | Cosa fa |
+|---------|---------|
+| `dig example.com` | Record A, output completo |
+| `dig +short example.com` | Solo l'indirizzo |
+| `dig AAAA example.com` | Indirizzo IPv6 |
+| `dig MX example.com +short` | Server di posta |
+| `dig TXT example.com +short` | Record TXT (SPF, verifiche...) |
+| `dig @1.1.1.1 example.com` | Interroga un server DNS preciso |
+| `dig +trace example.com` | Segue la risoluzione a partire dai server radice |
+| `dig -x 8.8.8.8 +short` | Risoluzione inversa (PTR) |
+| `nslookup example.com` | Interrogazione classica |
+| `drill -D example.com` | Interrogazione con DNSSEC (ldnsutils) |
+| `whois example.com` | Dati di registrazione del dominio |
+| `whois 8.8.8.8` | A chi appartiene un indirizzo IP / una rete |
+| `cat /etc/resolv.conf` | I server DNS usati dal container |
+
+Confronta il tempo di risposta di più resolver:
+
+```bash
+for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk '/Query time/ {print $4 " ms"}'; done
+```
+
+---
+
+## 🔭 Scoperta della rete
+
+| Comando | Cosa fa |
+|---------|---------|
+| `arp-scan -l` | Tutti i dispositivi della rete locale, con indirizzo MAC e produttore |
+| `arp-scan -I eth0 192.168.1.0/24` | Lo stesso, su un'interfaccia e una sottorete precise |
+| `nmap -sn 192.168.1.0/24` | Solo gli host attivi, senza scansione delle porte |
+| `nmap 192.168.1.10` | Le 1000 porte TCP più comuni |
+| `nmap -p- 192.168.1.10` | Tutte le 65535 porte TCP |
+| `nmap -sV 192.168.1.10` | Riconosce i servizi e le versioni sulle porte aperte |
+| `nmap -O 192.168.1.10` | Prova a indovinare il sistema operativo |
+| `nmap -sU --top-ports 50 192.168.1.10` | Le 50 porte UDP più comuni (lento) |
+| `nmap -p 22,80,443 192.168.1.0/24 --open` | Host della sottorete con quelle porte aperte |
+| `nmap --script ssl-enum-ciphers -p 443 example.com` | Versioni TLS e cifrari offerti da un server |
+
+---
+
+## 🎣 Cattura dei pacchetti
+
+| Comando | Cosa fa |
+|---------|---------|
+| `tcpdump -i eth0 -n` | Tutto il traffico, senza risolvere i nomi |
+| `tcpdump -i eth0 -n host 192.168.1.10` | Traffico da o verso un host |
+| `tcpdump -i eth0 -n port 53` | Solo il traffico DNS |
+| `tcpdump -i eth0 -n icmp` | Solo ping ed errori ICMP |
+| `tcpdump -i eth0 -n 'tcp[tcpflags] & (tcp-syn\|tcp-ack) == tcp-syn'` | Solo le nuove connessioni TCP (SYN senza ACK) |
+| `tcpdump -i eth0 -w cattura.pcap` | Salva su file, da aprire poi con Wireshark |
+| `tcpdump -r cattura.pcap -n` | Legge una cattura salvata |
+| `tshark -i eth0` | Wireshark nel terminale |
+| `tshark -i eth0 -Y dns -T fields -e dns.qry.name` | I nomi di dominio che vengono risolti, in diretta |
+| `tshark -r cattura.pcap -q -z conv,ip` | Statistiche delle conversazioni in una cattura |
+| `ngrep -d eth0 -q 'GET\|POST' port 80` | Cerca del testo dentro i pacchetti non cifrati |
+
+> [!TIP]
+> Per analizzare una cattura con Wireshark grafico sul tuo PC, salvala con `-w cattura.pcap` e copiala fuori con `scp`, oppure dall'host Proxmox con `pct pull <CTID> /root/cattura.pcap cattura.pcap`.
+
+---
+
+## 🔗 Porte, socket e connessioni dirette
+
+| Comando | Cosa fa |
+|---------|---------|
+| `ss -tulpn` | Porte TCP/UDP in ascolto e i processi che le usano |
+| `ss -tn state established` | Connessioni TCP attive |
+| `netstat -tulpn` | L'equivalente classico di `net-tools` |
+| `lsof -i :443` | Quale processo sta usando la porta 443 |
+| `nc -zv 192.168.1.10 22` | La porta TCP 22 è aperta? |
+| `nc -zv 192.168.1.10 20-25` | Controlla un intervallo di porte |
+| `nc -l -p 9000` | Ascolta sulla porta 9000 (per testare la raggiungibilità da un altro host) |
+| `nc 192.168.1.10 9000` | Si collega e invia il testo che scrivi |
+| `socat - TCP:example.com:80` | Connessione TCP diretta, come nc |
+| `socat TCP-LISTEN:8080,fork TCP:192.168.1.10:80` | Semplice inoltro di porta |
+| `telnet example.com 25` | Dialoga a mano con un protocollo testuale (SMTP, HTTP...) |
+| `ssh utente@192.168.1.10` | Sessione SSH |
+
+---
+
+## 📈 Monitoraggio del traffico
+
+| Comando | Cosa fa |
+|---------|---------|
+| `nload eth0` | Grafico live della banda in entrata e in uscita |
+| `iftop -i eth0 -n` | Banda per singola connessione, in diretta |
+| `iftop -i eth0 -n -P` | Lo stesso, mostrando le porte |
+| `nethogs eth0` | Banda per processo |
+| `bmon` | Panoramica di tutte le interfacce con grafici |
+| `vnstat` | Totali del traffico raccolti in background |
+| `vnstat -h` / `-d` / `-m` | Per ora / giorno / mese |
+| `vnstat -l -i eth0` | Modalità live con riepilogo finale |
+
+> [!NOTE]
+> Dopo l'installazione, `vnstat` ha bisogno di qualche minuto prima di mostrare dei dati.
+
+---
+
+## 🌍 HTTP, TLS e download
+
+| Comando | Cosa fa |
+|---------|---------|
+| `curl -I https://example.com` | Solo le intestazioni della risposta |
+| `curl -sSL -o file.iso https://example.com/file.iso` | Download seguendo i redirect |
+| `curl -v https://example.com -o /dev/null` | Dettaglio completo della connessione (DNS, TLS, intestazioni) |
+| `curl -s -o /dev/null -w "dns %{time_namelookup}s · connect %{time_connect}s · tls %{time_appconnect}s · primo byte %{time_starttransfer}s · totale %{time_total}s\n" https://example.com` | Tempi di ogni fase di una richiesta |
+| `curl -o /dev/null https://proof.ovh.net/files/1Gb.dat` | Scarica un file di prova grande per misurare la velocità |
+| `http GET https://httpbin.org/get` | Richiesta HTTP leggibile (httpie) |
+| `http POST https://httpbin.org/post nome=test` | POST in JSON (httpie) |
+| `wget -c https://example.com/file.iso` | Download che riprende se interrotto |
+| `aria2c -x 8 https://example.com/file.iso` | Download con 8 connessioni parallele |
+| `openssl s_client -connect example.com:443 -servername example.com </dev/null` | Handshake TLS e catena dei certificati |
+| `echo \| openssl s_client -connect example.com:443 -servername example.com 2>/dev/null \| openssl x509 -noout -dates -subject -issuer` | Scadenza, soggetto ed emittente del certificato |
+| `lftp ftp://utente@ftp.example.com` | Client FTP/SFTP |
+
+---
+
+## 💻 Monitoraggio e debug del sistema
+
+| Comando | Cosa fa |
+|---------|---------|
+| `htop` | Elenco interattivo dei processi (F6 per ordinare, F9 per terminare) |
+| `btop` | Monitor moderno: CPU, memoria, dischi, rete |
+| `atop` | Monitor dettagliato, registra anche lo storico |
+| `free -h` | Uso della memoria |
+| `df -h` | Uso del disco |
+| `ncdu /` | Esplora in modo interattivo cosa occupa spazio |
+| `uptime` | Tempo di attività e carico medio |
+| `mpstat 1` | Uso della CPU ogni secondo (sysstat) |
+| `iostat -xz 1` | I/O dei dischi ogni secondo (sysstat) |
+| `pidstat 1` | Uso per processo ogni secondo (sysstat) |
+| `ps auxf` | Albero dei processi |
+| `pstree -p` | Albero dei processi, compatto (psmisc) |
+| `lsof -p <PID>` | File e socket aperti da un processo |
+| `strace -p <PID>` | Chiamate di sistema di un processo in esecuzione |
+| `strace -f -e trace=network curl -s example.com` | Chiamate di sistema di rete di un comando |
+| `journalctl -f` | Log di sistema, in diretta |
+| `journalctl -u vnstat` | Log di un servizio preciso |
+| `sandbox-info` | Riepilogo di questo container |
+
+---
+
+## 🧷 Terminale e file
+
+| Comando | Cosa fa |
+|---------|---------|
+| `tmux` | Sessioni di terminale che sopravvivono alla disconnessione: `Ctrl+b d` per staccarsi, `tmux a` per riattaccarsi |
+| `screen -S test` / `screen -r test` | La stessa idea, con screen |
+| `tree -L 2` | Albero delle cartelle, 2 livelli |
+| `jq . file.json` | Formatta e colora il JSON |
+| `curl -s https://ipinfo.io \| jq -r .city` | Estrae un campo da una risposta JSON |
+| `rsync -avh --progress origine/ destinazione/` | Copia o sincronizza cartelle |
+| `tar -caf archivio.tar.zst cartella/` | Archivio compresso con Zstandard |
+| `7z x archivio.7z` | Estrae un archivio 7-Zip |
+| `git clone <url>` | Clona un repository |
+| `python3 -m venv .venv && . .venv/bin/activate` | Ambiente Python isolato |
+| `python3 -m http.server 8000` | Server web istantaneo per la cartella corrente |
+| `bc -l` | Calcolatrice, es. `echo "940/8" \| bc -l` |
+
+---
+
+## 📚 Fonti
+
+- Opzioni di Ookla Speedtest CLI, dalla documentazione della community: [gist di mesampr](https://gist.github.com/mesampr/a3c86d1aa1e912628d32b6ea7ff9404e), [The Wiert Corner](https://wiert.me/2023/10/11/ookla-speedtest-cli-for-windows-has-some-undocumented-arguments-to-accept-license-and-gdpr)
+- Manuale di speedtest-cli: [pagina man di Arch Linux](https://man.archlinux.org/man/speedtest-cli.1.en.html)
+- ID dei server Speedtest italiani, da test pubblicati dagli utenti su FibraClick: [server Iliad](https://forum.fibra.click/d/55556-nuovi-server-iliad-ookla-speedtest/8), [Wind Tre Milano](https://forum.fibra.click/d/34963-latenze-da-palermo-iliad-e-windtre-a-confronto), [Wind Tre Roma / Netprotect Francoforte](https://forum.fibra.click/d/35337-ont-zte-25gbit-speedtest-anomali-upload/147), [Vodafone Milano](https://forum.fibra.click/d/35337-ont-zte-25gbit-speedtest-anomali-upload?page=18), [CWNET Milano](https://forum.fibra.click/d/40454/28), altri test degli utenti: [1](https://forum.fibra.click/d/24368-ftto-effetto-pratico-della-bmg?page=4), [2](https://forum.fibra.click/d/18083-packet-loss-su-speedtest), [3](https://forum.fibra.click/d/24500-ftth-unidata-e-sfp-per-fritzbox-5530?page=12), [4](https://forum.fibra.click/d/16031-fibra-aruba/229)
+- Server iperf3 pubblici: [iperf3serverlist.net](https://iperf3serverlist.net/), [R0GGER/public-iperf3-servers](https://github.com/R0GGER/public-iperf3-servers), [iperf.fr](https://iperf.fr/iperf-servers.php), [documentazione HostKey](https://hostkey.com/documentation/technical/exist_server_using/speedtest/)
