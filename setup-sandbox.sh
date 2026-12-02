@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.7"
+SCRIPT_VERSION="1.3.8"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -677,6 +677,22 @@ if command -v vnstatd >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
   run_step --soft "Enabling vnStat service" timeout 30 systemctl enable vnstat
   run_step --soft "Starting vnStat service" timeout 30 systemctl restart --no-block vnstat
 fi
+
+# HOME: shells opened with 'pct enter' may start without HOME, which breaks
+# programs that keep settings in the home folder (e.g. Ookla's CLI).
+# Set it in every new shell, only when it is missing:
+#   - /etc/profile.d/sandbox-home.sh  -> login shells
+#   - a marked block in /etc/bash.bashrc -> interactive bash shells
+info "Making sure every shell has HOME set..."
+# shellcheck disable=SC2016  # kept literal: it is expanded later, in each new shell
+HOME_SNIPPET='if [ -z "${HOME:-}" ]; then HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"; [ -n "$HOME" ] || HOME=/root; export HOME; fi'
+printf '%s\n%s\n' "# Set HOME when missing (e.g. 'pct enter'). Added by setup-sandbox.sh" "$HOME_SNIPPET" \
+  >/etc/profile.d/sandbox-home.sh
+if [[ -f /etc/bash.bashrc ]] && ! grep -q '>>> proxmox-lxc-sandbox: HOME >>>' /etc/bash.bashrc; then
+  printf '\n%s\n%s\n%s\n' "# >>> proxmox-lxc-sandbox: HOME >>>" "$HOME_SNIPPET" "# <<< proxmox-lxc-sandbox: HOME <<<" \
+    >>/etc/bash.bashrc
+fi
+ok "HOME is set automatically in new shells (takes effect in the next shell)."
 
 info "Installing helper command 'sandbox-info'..."
 cat >/usr/local/bin/sandbox-info <<'EOF'

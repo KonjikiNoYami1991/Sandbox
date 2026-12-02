@@ -156,6 +156,7 @@ Oltre ai pacchetti, lo script:
 - 🔎 aggiunge il comando **`speedtest-find`**, che cerca i server Speedtest in qualsiasi città o paese, es. `speedtest-find Frankfurt`;
 - 🧾 aggiunge il comando **`sandbox-info`**, che riassume OS, risorse, indirizzi IP, gateway e DNS del container;
 - 📊 avvia **vnStat**, che comincia a raccogliere le statistiche del traffico di rete;
+- 🏠 fa in modo che ogni nuova shell abbia la variabile `HOME` impostata (vedi [Note su LXC](#-note-su-lxc));
 - 🌐 genera il locale `en_US.UTF-8`, se manca, senza toccare quello già configurato.
 
 > [!NOTE]
@@ -253,6 +254,7 @@ Alla fine stampa un riepilogo con la durata di ogni fase.
 ## 🐧 Note su LXC
 
 - **Container non privilegiati**: gli strumenti di rete (`ping`, `tcpdump`, `nmap`, `tshark`) lavorano all'interno del namespace di rete del container. Gli strumenti che leggono l'hardware o il kernel dell'host, come `iotop`, `lspci` o alcune opzioni di `ethtool`, possono mostrare dati parziali o restituire errori: è un limite del container, non dello script.
+- **`HOME` in `pct enter`**: una shell aperta con `pct enter` dall'host Proxmox può partire senza la variabile `HOME`. I programmi che salvano le impostazioni nella cartella home allora si comportano male: il client di Ookla, ad esempio, va in crash con `basic_string::_M_construct null not valid`. Lo script risolve in modo permanente: aggiunge `/etc/profile.d/sandbox-home.sh` per le shell di login e un blocco contrassegnato in fondo a `/etc/bash.bashrc` per le shell interattive. Entrambi impostano `HOME` solo se manca, prendendola dalla configurazione dell'utente (`/root` per root). La modifica vale dalla prossima shell che apri. Per annullarla, elimina quel file e il blocco tra i marcatori `proxmox-lxc-sandbox: HOME`.
 - **iperf3**: per misurare la banda serve un server iperf3 dall'altra parte del collegamento, avviato con `iperf3 -s`.
 - **Snapshot**: prima di sperimentare, fai uno snapshot del container dall'host con `pct snapshot <CTID> pulito`, così torni indietro in un attimo con `pct rollback <CTID> pulito`.
 

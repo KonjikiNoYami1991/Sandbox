@@ -156,6 +156,7 @@ Besides the packages, the script:
 - 🔎 adds the **`speedtest-find`** command, which searches Speedtest servers in any city or country, e.g. `speedtest-find Frankfurt`;
 - 🧾 adds the **`sandbox-info`** command, which summarises the container's OS, resources, IP addresses, gateway and DNS;
 - 📊 starts **vnStat**, which begins collecting network traffic statistics;
+- 🏠 makes sure every new shell has the `HOME` variable set (see [LXC notes](#-lxc-notes));
 - 🌐 generates the `en_US.UTF-8` locale if it is missing, without touching the one already configured.
 
 > [!NOTE]
@@ -253,6 +254,7 @@ When it finishes, it prints a summary with the duration of each step.
 ## 🐧 LXC notes
 
 - **Unprivileged containers**: the networking tools (`ping`, `tcpdump`, `nmap`, `tshark`) work inside the container's network namespace. Tools that read the host's hardware or kernel, such as `iotop`, `lspci` or some `ethtool` options, may show partial data or return errors: this is a container limitation, not a script issue.
+- **`HOME` in `pct enter`**: a shell opened with `pct enter` from the Proxmox host may start without the `HOME` variable. Programs that keep their settings in the home folder then misbehave: Ookla's CLI, for example, crashes with `basic_string::_M_construct null not valid`. The script fixes this permanently: it adds `/etc/profile.d/sandbox-home.sh` for login shells and a marked block at the end of `/etc/bash.bashrc` for interactive shells. Both set `HOME` only when it is missing, from the user database (`/root` for root). The change applies from the next shell you open. To undo it, delete that file and the block between the `proxmox-lxc-sandbox: HOME` markers.
 - **iperf3**: to measure bandwidth you need an iperf3 server at the other end of the link, started with `iperf3 -s`.
 - **Snapshots**: before experimenting, take a snapshot of the container from the host with `pct snapshot <CTID> clean`, so you can go back in a moment with `pct rollback <CTID> clean`.
 
