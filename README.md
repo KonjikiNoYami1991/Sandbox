@@ -9,6 +9,8 @@
 ![Bash](https://img.shields.io/badge/Bash-script-4EAA25?logo=gnubash&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
+🇮🇹 **Italiano** · 🇬🇧 [English](README.en.md)
+
 </div>
 
 ---
