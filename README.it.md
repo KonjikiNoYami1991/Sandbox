@@ -279,7 +279,7 @@ pct resize <CTID> rootfs +4G
 <details>
 <summary><b>Lo script si ferma con <code>[FAIL]</code></b></summary>
 
-Lo script mostra le righe di errore di apt subito sotto la riga `[FAIL]`. Se un'installazione fallisce, prima ripara il sistema dei pacchetti (`dpkg --configure -a`, `apt-get -f install`) e ritenta una volta. Il dettaglio completo è nel log:
+Lo script mostra le righe di errore di apt subito sotto la riga `[FAIL]`. Se un'installazione fallisce, prima ripara il sistema dei pacchetti (svuota la cache dei pacchetti, poi `dpkg --configure -a` e `apt-get -f install`) e ritenta una volta. Questo risolve anche i download danneggiati, che compaiono come `unexpected end of file or stream`. Il dettaglio completo è nel log:
 
 ```bash
 tail -n 50 /var/log/setup-sandbox.log

@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.2"
+SCRIPT_VERSION="1.3.3"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -417,6 +417,9 @@ apt_step() {
     die "The disk is full. Free some space or enlarge the container disk, then run the script again."
   fi
   warn "Trying to repair the package system and retry..."
+  # Damaged or truncated downloads ("unexpected end of file", hash errors)
+  # are fixed by deleting the cached packages, so apt downloads them again
+  run_step --soft "Clearing the package cache" apt-get clean
   run_step --soft "Repairing interrupted installations" dpkg --configure -a
   run_step --soft "Fixing broken dependencies" apt-get -f install "${APT_OPTS[@]}"
   run_step "$msg (retry)" "$@"
