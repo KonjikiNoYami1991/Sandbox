@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.3"
+SCRIPT_VERSION="1.3.4"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -119,6 +119,7 @@ BG_PID=""
 CURSOR_HIDDEN=0
 STEP_TIMES=()
 LAST_RC=0      # exit code of the last run_step
+SOFT_FAILS=0   # steps that failed without stopping the script
 LAST_ERRORS="" # error lines of the last failed run_step
 
 cleanup() {
@@ -230,6 +231,7 @@ run_step() {
     fi
     if [[ $soft -eq 1 ]]; then
       STEP_TIMES+=("$(printf '%-34s %s' "$msg" "failed ($reason)")")
+      SOFT_FAILS=$((SOFT_FAILS + 1))
       return 0
     fi
     die "Stopped. Full log: $LOG_FILE"
@@ -429,12 +431,22 @@ apt_step() {
 # 1. Package lists
 # --------------------------------------------------------------------------
 section "Updating package lists"
-# Finish any installation left half-done (e.g. by an interrupted apt run)
-if [[ -n "$(dpkg --audit 2>/dev/null)" ]]; then
-  warn "The package system reports unfinished installations, repairing first."
-  run_step --soft "Repairing interrupted installations" dpkg --configure -a
-fi
 run_step "Updating package lists" apt-get update -q -o APT::Status-Fd=3 "${APT_LOCK[@]}"
+
+# Repair a package system left broken, e.g. by an interrupted or failed run:
+# half-installed packages (dpkg --audit) or missing dependencies (apt-get check).
+# This runs after the update, because missing packages must be downloaded.
+packages_healthy() { [[ -z "$(dpkg --audit 2>/dev/null)" ]] && apt-get check >/dev/null 2>&1; }
+
+if ! packages_healthy; then
+  warn "The package system has unfinished installations or missing dependencies, repairing it."
+  apt_step "Repairing broken packages" apt-get -f install "${APT_OPTS[@]}"
+  if packages_healthy; then
+    ok "Package system repaired."
+  else
+    run_step --soft "Configuring pending packages" dpkg --configure -a
+  fi
+fi
 
 # --------------------------------------------------------------------------
 # 2. System upgrade
@@ -511,6 +523,10 @@ fi
 if [[ ${#SKIPPED[@]} -gt 0 ]]; then warn "Not available on this release, skipped: ${SKIPPED[*]}"; fi
 
 NEW_PKGS=$(apt-get -s install --no-install-recommends "${TO_INSTALL[@]}" 2>/dev/null | grep -c '^Inst ' || true)
+# Also count packages present but not fully installed: dpkg state other than
+# "ii" (installed) or "un" (not installed, already counted above)
+NOT_OK=$(dpkg-query -W -f='${db:Status-Abbrev}\n' "${TO_INSTALL[@]}" 2>/dev/null | grep -cvE '^(ii|un)' || true)
+NEW_PKGS=$(( ${NEW_PKGS:-0} + NOT_OK ))
 if [[ "${NEW_PKGS:-0}" -eq 0 ]]; then
   ok "All selected packages are already installed."
   STEP_TIMES+=("$(printf '%-34s %s' "Packages" "already installed")")
@@ -560,7 +576,10 @@ section "Configuring the system"
 
 # Locale: make sure en_US.UTF-8 exists, keep any locale already configured
 info "Checking locale en_US.UTF-8..."
-if [[ -f /etc/locale.gen ]] && ! locale -a 2>/dev/null | grep -qi '^en_US\.utf-\?8$'; then
+# (the list is read into a variable first: "locale -a | grep -q" fails
+#  under pipefail when grep exits early and locale gets SIGPIPE)
+LOCALES="$(locale -a 2>/dev/null || true)"
+if [[ -f /etc/locale.gen ]] && ! grep -qi '^en_US\.utf-\?8$' <<<"$LOCALES"; then
   sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen
   run_step --soft "Generating locale en_US.UTF-8" timeout 180 locale-gen
 else
@@ -688,8 +707,17 @@ section "Cleaning up"
 run_step --soft "Removing unused packages" timeout 600 apt-get autoremove "${APT_OPTS[@]}"
 run_step --soft "Cleaning APT cache" timeout 120 apt-get clean
 
+if ! packages_healthy; then
+  warn "The package system still reports problems. Try: apt-get -f install && dpkg --configure -a"
+  SOFT_FAILS=$((SOFT_FAILS + 1))
+fi
+
 echo
-echo "$(stamp) ${C_BOLD}${C_GREEN}Sandbox ready!${C_RESET} Total time: $(fmt_time $((SECONDS - SCRIPT_START)))"
+if [[ $SOFT_FAILS -eq 0 ]]; then
+  echo "$(stamp) ${C_BOLD}${C_GREEN}Sandbox ready!${C_RESET} Total time: $(fmt_time $((SECONDS - SCRIPT_START)))"
+else
+  echo "$(stamp) ${C_BOLD}${C_YELLOW}Sandbox ready, with warnings${C_RESET} ($SOFT_FAILS, see above). Total time: $(fmt_time $((SECONDS - SCRIPT_START)))"
+fi
 log "DONE  total $(fmt_time $((SECONDS - SCRIPT_START)))"
 for t in "${STEP_TIMES[@]}"; do detail "$t"; done
 echo

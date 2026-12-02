@@ -279,7 +279,7 @@ pct resize <CTID> rootfs +4G
 <details>
 <summary><b>The script stops with <code>[FAIL]</code></b></summary>
 
-The script shows apt's error lines right below the `[FAIL]` line. If an installation fails, it first repairs the package system (clears the package cache, then `dpkg --configure -a` and `apt-get -f install`) and retries once. This also fixes damaged downloads, which show up as `unexpected end of file or stream`. The full details are in the log:
+The script shows apt's error lines right below the `[FAIL]` line. If an installation fails, it first repairs the package system (clears the package cache, then `dpkg --configure -a` and `apt-get -f install`) and retries once. This also fixes damaged downloads, which show up as `unexpected end of file or stream`. At start-up it also repairs packages left half-installed or with missing dependencies by an earlier run, and at the end it checks the package system again: if something is still wrong, it ends with **Sandbox ready, with warnings** instead of **Sandbox ready!** The full details are in the log:
 
 ```bash
 tail -n 50 /var/log/setup-sandbox.log
