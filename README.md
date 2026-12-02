@@ -55,7 +55,7 @@ You create the container however you like: the script only takes care of what go
 | Environment | LXC container on Proxmox VE (privileged or unprivileged) |
 | User | `root` |
 | Network | Internet access to download packages |
-| Resources | 1 vCPU, 512 MB RAM, disk: 4 GB minimum, **8 GB recommended** for all groups |
+| Resources | 1 vCPU · RAM: 1 GB minimum, **2 GB recommended** (plus some swap) · disk: 4 GB minimum, **8 GB recommended** |
 
 ## ⚡ Quick install
 
@@ -266,6 +266,23 @@ Some packages don't exist in your Debian release, or have been renamed. The scri
 </details>
 
 <details>
+<summary><b>Out of memory: <code>killed</code>, exit code 137, <code>unexpected end of file or stream</code></b></summary>
+
+Unpacking large packages, like `libwireshark` (over 130 MB), can exhaust the memory of a small container. The kernel then kills the process: the step fails with exit code **137**, and dpkg may report `unexpected end of file or stream`, because the decompressor was killed halfway through. The script recognises this, stops and shows the command to fix it. Give the container more memory from the Proxmox host (no restart needed), then run the script again: it completes the interrupted installation by itself.
+
+```bash
+pct set <CTID> --memory 2048 --swap 1024
+```
+
+To confirm that it was the out-of-memory killer, on the Proxmox host:
+
+```bash
+journalctl -k --since "1 hour ago" | grep -iE 'oom|killed process'
+```
+
+</details>
+
+<details>
 <summary><b>Not enough disk space / <code>No space left on device</code></b></summary>
 
 Before installing, the script compares the space apt needs with the free space and stops if it is not enough. If you see `error processing archive ... (--unpack)` or `No space left on device`, the container disk is full. Check it with `df -h /`, then enlarge it from the Proxmox host and run the script again:
@@ -279,7 +296,7 @@ pct resize <CTID> rootfs +4G
 <details>
 <summary><b>The script stops with <code>[FAIL]</code></b></summary>
 
-The script shows apt's error lines right below the `[FAIL]` line. If an installation fails, it first repairs the package system (clears the package cache, then `dpkg --configure -a` and `apt-get -f install`) and retries once. This also fixes damaged downloads, which show up as `unexpected end of file or stream`. At start-up it also repairs packages left half-installed or with missing dependencies by an earlier run, and at the end it checks the package system again: if something is still wrong, it ends with **Sandbox ready, with warnings** instead of **Sandbox ready!** The full details are in the log:
+The script shows apt's error lines right below the `[FAIL]` line. If an installation fails, it first repairs the package system (clears the package cache, then `dpkg --configure -a` and `apt-get -f install`) and retries once. This also fixes damaged downloads. At start-up it also repairs packages left half-installed, damaged or with missing dependencies by an earlier run, and at the end it checks the package system again: if something is still wrong, it ends with **Sandbox ready, with warnings** instead of **Sandbox ready!** The full details are in the log:
 
 ```bash
 tail -n 50 /var/log/setup-sandbox.log

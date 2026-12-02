@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.4"
+SCRIPT_VERSION="1.3.6"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -157,8 +157,9 @@ progress_bar() {
 }
 
 run_step() {
-  local soft=0
+  local soft=0 quiet=0
   if [[ "$1" == "--soft" ]]; then soft=1; shift; fi
+  if [[ "$1" == "--quiet-fail" ]]; then soft=1; quiet=1; shift; fi
   local msg="$1"; shift
   local start=$SECONDS rc=0 elapsed
 
@@ -172,7 +173,9 @@ run_step() {
     "$@" 3>"$STATUS_FILE" 2>&1 | tee -a "$LOG_FILE" || rc=$?
   else
     if [[ $IS_TTY -eq 0 ]]; then info "$msg..."; fi
-    "$@" >>"$LOG_FILE" 2>&1 3>"$STATUS_FILE" &
+    # The subshell keeps bash's "Killed" notice out of the screen (it goes to the log)
+    # (the ERR trap is reset there, so the command's own exit code, e.g. 137, is kept)
+    ( trap - ERR; set +e; "$@" >>"$LOG_FILE" 2>&1 3>"$STATUS_FILE"; exit $? ) 2>>"$LOG_FILE" &
     BG_PID=$!
 
     local frame=0 last_beat=$SECONDS cols pi pct desc line
@@ -214,12 +217,18 @@ run_step() {
   if [[ $rc -ne 0 ]]; then
     local reason="exit code $rc" errors
     [[ $rc -eq 124 ]] && reason="timed out"
+    [[ $rc -eq 137 ]] && reason="killed, probably out of memory"
     # The error lines of this step (apt "E:" lines, dpkg errors), or its last lines
-    errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null \
+    errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null | tr '\r' '\n' | grep -v 'Reading database' \
       | grep -A1 -E '^(E:|W:)|dpkg: (error|dependency problems)|[Ee]rrors were encountered|Sub-process .* returned an error|No space left|failed to write|cannot copy extracted data' \
       | grep -v '^--$' | awk '!seen[$0]++' | tail -n 16 || true)"
-    [[ -n "$errors" ]] || errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null | tail -n 12 || true)"
+    [[ -n "$errors" ]] || errors="$(tail -n +"$((log_start + 1))" "$LOG_FILE" 2>/dev/null | tr '\r' '\n' \
+      | grep -v -e 'Reading database' -e '^[[:space:]]*$' | tail -n 12 || true)"
     LAST_ERRORS="$errors"
+    if [[ $quiet -eq 1 ]]; then
+      detail "$msg: not completed yet ($reason), continuing."
+      return 0
+    fi
     if [[ $soft -eq 1 ]]; then
       warn "$msg: failed after $elapsed ($reason)."
     else
@@ -314,6 +323,21 @@ elif [[ $KEEP_TZ -eq 0 && ( "$TIMEZONE" == "auto" || "$SYSTEM_TZ" =~ ^(Etc/)?(UT
 fi
 export TZ="$TARGET_TZ"
 
+# Memory and swap of the container in MB (lxcfs shows the container's limits)
+mem_mb()  { awk '/^MemTotal:/  {printf "%d", $2 / 1024}' /proc/meminfo; }
+swap_mb() { awk '/^SwapTotal:/ {printf "%d", $2 / 1024}' /proc/meminfo; }
+
+memory_help() {
+  warn "RAM: $(mem_mb) MB, swap: $(swap_mb) MB. To give the container more memory, run on the Proxmox host:"
+  detail "pct set <CTID> --memory 2048 --swap 1024"
+  detail "(replace <CTID> with this container's ID; no restart needed)"
+}
+
+# A process killed by SIGKILL (exit code 137) while unpacking packages is almost
+# always the out-of-memory killer. It also shows up in dpkg as
+# "unexpected end of file or stream", because the decompressor is killed.
+out_of_memory() { [[ $LAST_RC -eq 137 ]]; }
+
 # --------------------------------------------------------------------------
 # Pre-flight checks
 # --------------------------------------------------------------------------
@@ -329,6 +353,13 @@ esac
 
 VIRT="$(systemd-detect-virt 2>/dev/null || echo unknown)"
 [[ "$VIRT" == "lxc" ]] || warn "Not running inside LXC (detected: $VIRT). Continuing anyway."
+
+# Large packages (e.g. libwireshark) can exhaust a small container while unpacking
+MEM_TOTAL=$(( $(mem_mb) + $(swap_mb) ))
+if (( MEM_TOTAL < 1024 )); then
+  warn "Only $(mem_mb) MB of RAM and $(swap_mb) MB of swap: installing large packages may fail. 1 GB or more is recommended."
+  detail "On the Proxmox host: pct set <CTID> --memory 2048 --swap 1024"
+fi
 
 : >"$LOG_FILE" 2>/dev/null || LOG_FILE=/dev/null
 STATUS_FILE="$(mktemp)"
@@ -418,12 +449,20 @@ apt_step() {
     disk_full_help
     die "The disk is full. Free some space or enlarge the container disk, then run the script again."
   fi
+  if out_of_memory; then
+    memory_help
+    die "The container ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
+  fi
   warn "Trying to repair the package system and retry..."
   # Damaged or truncated downloads ("unexpected end of file", hash errors)
   # are fixed by deleting the cached packages, so apt downloads them again
   run_step --soft "Clearing the package cache" apt-get clean
-  run_step --soft "Repairing interrupted installations" dpkg --configure -a
+  run_step --quiet-fail "Configuring pending packages" dpkg --configure -a
   run_step --soft "Fixing broken dependencies" apt-get -f install "${APT_OPTS[@]}"
+  if out_of_memory; then
+    memory_help
+    die "The container ran out of memory. Give it more memory, then run the script again: it will finish the interrupted installation."
+  fi
   run_step "$msg (retry)" "$@"
 }
 
@@ -438,13 +477,30 @@ run_step "Updating package lists" apt-get update -q -o APT::Status-Fd=3 "${APT_L
 # This runs after the update, because missing packages must be downloaded.
 packages_healthy() { [[ -z "$(dpkg --audit 2>/dev/null)" ]] && apt-get check >/dev/null 2>&1; }
 
+# Packages left in a broken state: half-installed, unpacked, half-configured
+# or flagged "reinstall required" (dpkg status other than installed/config-files/not-installed)
+broken_packages() {
+  dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' 2>/dev/null \
+    | awk '{ st = substr($1, 2, 1) } st !~ /[icn]/ || length($1) == 3 { print $2 }'
+}
+
 if ! packages_healthy; then
   warn "The package system has unfinished installations or missing dependencies, repairing it."
-  apt_step "Repairing broken packages" apt-get -f install "${APT_OPTS[@]}"
+  # dpkg first (an interrupted dpkg blocks apt), then apt for missing dependencies
+  run_step --quiet-fail "Configuring pending packages" dpkg --configure -a
+  if ! packages_healthy; then
+    apt_step "Repairing broken packages" apt-get -f install "${APT_OPTS[@]}"
+  fi
+  # Packages interrupted while unpacking can only be fixed by reinstalling them
+  mapfile -t BROKEN < <(broken_packages)
+  if [[ ${#BROKEN[@]} -gt 0 ]]; then
+    detail "Damaged packages: ${BROKEN[*]}"
+    apt_step "Reinstalling damaged packages" apt-get install --reinstall "${APT_OPTS[@]}" "${BROKEN[@]}"
+  fi
   if packages_healthy; then
     ok "Package system repaired."
   else
-    run_step --soft "Configuring pending packages" dpkg --configure -a
+    warn "The package system still reports problems, continuing anyway."
   fi
 fi
 
