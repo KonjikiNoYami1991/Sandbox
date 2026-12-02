@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.6"
+SCRIPT_VERSION="1.3.7"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -614,7 +614,25 @@ if [[ $INSTALL_OOKLA -eq 1 ]]; then
     run_step --soft "Downloading Ookla Speedtest" \
       curl -fSL --retry 3 --connect-timeout 15 --max-time 300 "$OOKLA_URL" -o "$OOKLA_TMP/ookla.tgz"
     if [[ -s "$OOKLA_TMP/ookla.tgz" ]] && tar -xzf "$OOKLA_TMP/ookla.tgz" -C "$OOKLA_TMP" speedtest >>"$LOG_FILE" 2>&1; then
-      install -m 0755 "$OOKLA_TMP/speedtest" /usr/local/bin/speedtest-ookla
+      # The binary goes in its own folder; 'speedtest-ookla' is a small wrapper
+      # that sets HOME when it is missing (e.g. in a shell opened with
+      # 'pct enter'): without HOME, Ookla's CLI crashes with
+      # "basic_string::_M_construct null not valid"
+      install -d /usr/local/lib/speedtest-ookla
+      install -m 0755 "$OOKLA_TMP/speedtest" /usr/local/lib/speedtest-ookla/speedtest
+      cat >/usr/local/bin/speedtest-ookla <<'EOF'
+#!/bin/sh
+# Wrapper for the official Ookla Speedtest CLI (installed by setup-sandbox.sh).
+# Ookla's CLI keeps its settings in ~/.config/ookla and crashes when HOME is
+# not set, as in shells opened with 'pct enter': set it from the user database.
+if [ -z "${HOME:-}" ]; then
+  HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"
+  [ -n "$HOME" ] || HOME=/root
+  export HOME
+fi
+exec /usr/local/lib/speedtest-ookla/speedtest "$@"
+EOF
+      chmod 0755 /usr/local/bin/speedtest-ookla
       ok "Installed as 'speedtest-ookla' (v$OOKLA_VERSION)."
     else
       warn "Ookla Speedtest not installed (Debian's 'speedtest-cli' is still available)."

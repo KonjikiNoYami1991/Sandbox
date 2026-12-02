@@ -64,6 +64,9 @@ speedtest-ookla --accept-license --accept-gdpr
 | `speedtest-ookla -f json-pretty` | Output JSON leggibile |
 | `speedtest-ookla -f csv --output-header` | Output CSV con intestazione, comodo per i fogli di calcolo |
 
+> [!NOTE]
+> Il client di Ookla salva le sue impostazioni in `~/.config/ookla` e va in crash con `basic_string::_M_construct null not valid` se la variabile `HOME` non è impostata, cosa che può capitare in una shell aperta con `pct enter`. Il comando `speedtest-ookla` installato dallo script imposta `HOME` in automatico. Con un'installazione precedente, lancialo come `HOME=/root speedtest-ookla`, oppure rilancia lo script di setup.
+
 Altri formati per `-f`: `human-readable` (predefinito), `csv`, `tsv`, `json`, `jsonl`, `json-pretty`.
 
 Comandi pronti:
