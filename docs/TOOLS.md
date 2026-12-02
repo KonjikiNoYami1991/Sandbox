@@ -20,6 +20,7 @@ In a Proxmox LXC container the network interface is usually called `eth0`. Repla
 - [Speed tests](#-speed-tests)
   - [Ookla Speedtest CLI](#ookla-speedtest-cli-speedtest-ookla)
   - [speedtest-cli](#speedtest-cli)
+  - [Finding servers anywhere](#finding-servers-anywhere-speedtest-find)
   - [Reference servers](#reference-servers)
   - [iperf3](#iperf3)
 - [Interfaces, addresses and routes](#-interfaces-addresses-and-routes)
@@ -87,14 +88,14 @@ for id in 7839 4302 27363; do speedtest-ookla -s "$id" -p no; done
 
 ### speedtest-cli
 
-The open-source Python client, from the Debian repositories. Handy because it can **list and search the whole server catalogue**. Ookla's `-L` shows only the nearby servers.
+The open-source Python client, from the Debian repositories. It is also available as `speedtest`, so on this sandbox `speedtest` is the Python client and `speedtest-ookla` is the official one.
 
 | Command | What it does |
 |---------|--------------|
 | `speedtest-cli` | Test against the best server |
 | `speedtest-cli --simple` | Only ping, download and upload |
-| `speedtest-cli --list` | List servers sorted by distance, with IDs |
-| `speedtest-cli --list \| grep -i milan` | Search servers by city or provider name |
+| `speedtest-cli --list` | The servers nearest to you (about 100), sorted by distance, with IDs |
+| `speedtest-cli --list \| grep -i vodafone` | Filter the nearby servers by provider or city |
 | `speedtest-cli --server 7839` | Test against a specific server ID |
 | `speedtest-cli --no-upload` | Download only |
 | `speedtest-cli --bytes` | Results in bytes instead of bits |
@@ -103,7 +104,28 @@ The open-source Python client, from the Debian repositories. Handy because it ca
 | `speedtest-cli --json` | JSON output |
 
 > [!NOTE]
-> Server IDs are the same for both clients: you can find an ID with `speedtest-cli --list` and use it with `speedtest-ookla -s`. On fast connections, from several hundred Mbps upwards, the Python client may underestimate the speed. For gigabit lines, trust `speedtest-ookla`.
+> Server IDs are the same for both clients: an ID found with one works with the other. On fast connections, from several hundred Mbps upwards, the Python client may underestimate the speed. For gigabit lines, trust `speedtest-ookla`.
+
+### Finding servers anywhere: `speedtest-find`
+
+`speedtest-ookla -L` and `speedtest-cli --list` only show the servers **near you**. To find servers in another city or country, use `speedtest-find`, a small command added by the script. It uses the same public server search as the speedtest.net website:
+
+| Command | What it does |
+|---------|--------------|
+| `speedtest-find Frankfurt` | Servers in Frankfurt, with ID, provider and host |
+| `speedtest-find -n 50 Tokyo` | Up to 50 results (default 20, max 100) |
+| `speedtest-find Vodafone` | Search by provider name |
+| `speedtest-find --json London` | Raw JSON answer, for scripts |
+
+```text
+ID      PROVIDER                       LOCATION                 COUNTRY            HOST
+37567   Netprotect                     Frankfurt                Germany            ...
+```
+
+Then test against the server you want with `speedtest-ookla -s <ID>`.
+
+> [!TIP]
+> Search by **city name in English** (Munich, Rome, Vienna) or by provider. Country names are not always matched.
 
 ### Reference servers
 
@@ -114,7 +136,7 @@ speedtest-ookla -L
 ```
 
 ```bash
-speedtest-cli --list | grep -iE "milan|rome|roma"
+speedtest-find Milan
 ```
 
 **Italy (examples).** The IDs below come from tests published by users on the Italian forum FibraClick, not from an official Ookla list. Some may not be reachable from every network.
@@ -132,6 +154,35 @@ speedtest-cli --list | grep -iE "milan|rome|roma"
 | Rome | Vodafone | `11842` |
 | Rome | Iliad | `65036` |
 | Frankfurt (DE) | Netprotect | `37567` |
+
+**Main countries (examples).** Collected from community lists, forum posts and provider pages: some are a few years old. Check them with `speedtest-find <city>` before relying on them.
+
+| Country | City | Provider | ID |
+|---------|------|----------|----|
+| 🇩🇪 Germany | Frankfurt | Netprotect | `37567` |
+| 🇩🇪 Germany | Frankfurt | SYNLINQ | `32298` |
+| 🇩🇪 Germany | Frankfurt | fdcservers.net | `10010` |
+| 🇳🇱 Netherlands | Amsterdam | Netprotect | `37566` |
+| 🇳🇱 Netherlands | Amsterdam | Serverius | `20005` |
+| 🇳🇱 Netherlands | Amsterdam | fdcservers.net | `9913` |
+| 🇫🇷 France | Paris | Netprotect | `37599` |
+| 🇫🇷 France | Paris | fdcservers.net | `6027` |
+| 🇬🇧 United Kingdom | London | Coreix | `8066` |
+| 🇬🇧 United Kingdom | London | Structured Communications | `11445` |
+| 🇪🇸 Spain | Madrid | Comvive | `8109` |
+| 🇪🇸 Spain | Madrid | Digimobil | `17773` |
+| 🇺🇸 United States | New York | Speedtest.net | `10390` |
+| 🇨🇦 Canada | Toronto | Nexicom | `826` |
+| 🇧🇷 Brazil | São Paulo | Claro | `18103` |
+| 🇧🇷 Brazil | São Paulo | Vivo | `6696` |
+| 🇧🇷 Brazil | São Paulo | ASAP Global Telecom | `7690` |
+| 🇯🇵 Japan | Tokyo | IPA CyberLab 400G | `48463` |
+| 🇸🇬 Singapore | Singapore | Singtel | `13623` |
+| 🇸🇬 Singapore | Singapore | ViewQwest | `2054` |
+| 🇮🇳 India | Mumbai | Airtel | `19081` |
+| 🇦🇺 Australia | Sydney | Optus | `1267` |
+
+For any other country or city, `speedtest-find` gives you the current list.
 
 **How to choose:**
 
@@ -396,4 +447,7 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 - Ookla Speedtest CLI options, from the community documentation: [mesampr's gist](https://gist.github.com/mesampr/a3c86d1aa1e912628d32b6ea7ff9404e), [The Wiert Corner](https://wiert.me/2023/10/11/ookla-speedtest-cli-for-windows-has-some-undocumented-arguments-to-accept-license-and-gdpr)
 - speedtest-cli manual: [Arch Linux man page](https://man.archlinux.org/man/speedtest-cli.1.en.html)
 - Italian Speedtest server IDs, from user tests published on FibraClick: [Iliad servers](https://forum.fibra.click/d/55556-nuovi-server-iliad-ookla-speedtest/8), [Wind Tre Milan](https://forum.fibra.click/d/34963-latenze-da-palermo-iliad-e-windtre-a-confronto), [Wind Tre Rome / Netprotect Frankfurt](https://forum.fibra.click/d/35337-ont-zte-25gbit-speedtest-anomali-upload/147), [Vodafone Milan](https://forum.fibra.click/d/35337-ont-zte-25gbit-speedtest-anomali-upload?page=18), [CWNET Milan](https://forum.fibra.click/d/40454/28), other user tests: [1](https://forum.fibra.click/d/24368-ftto-effetto-pratico-della-bmg?page=4), [2](https://forum.fibra.click/d/18083-packet-loss-su-speedtest), [3](https://forum.fibra.click/d/24500-ftth-unidata-e-sfp-per-fritzbox-5530?page=12), [4](https://forum.fibra.click/d/16031-fibra-aruba/229)
+- Speedtest server IDs for other countries: [CrownCloud wiki](https://wiki.crowncloud.net/?Slow_speed_result_with_SpeedTest_test=), [stas-sl's gist](https://gist.github.com/stas-sl/eecfbf3ba2497d1171dcb28cc0fb73ee), [ofou's gist](https://gist.github.com/ofou/654efe67e173a6bff5c64ba26c09d058), [itsChris's gist](https://gist.github.com/itsChris/6f7a5d59b408f0cb774bf2570137a0ef), [HardwareZone forum (Singapore)](https://forums.hardwarezone.com.sg/threads/tools-for-troubleshooting-the-network-performance.6641164/page-4), [EDIS Global (Tokyo)](https://www.edisglobal.com/vps-hosting/japan-tokyo), [Firewalla (Mumbai)](https://help.firewalla.com/hc/en-us/articles/360056875493-Speed-Tests-and-Speed-Optimization-with-Firewalla), [Speedtest servers list (Sydney, Toronto)](https://gist.github.com/stacksize/0d618c04d7744e6bb20691cc116755a5), [FibraClick (Netprotect)](https://forum.fibra.click/d/16357-attivo-su-spadhausen-ftth-of?page=7)
+- Server search API used by `speedtest-find`: [Shapes0/speedsearch](https://github.com/Shapes0/speedsearch); nearest-100 limit of the server list: [Sparanoid's server list](https://sparanoid.com/lab/speedtest-list)
+- Server lookup websites: [Speedtest Tracker explorer](https://explorer.speedtest-tracker.dev/), [linuxspeedtest.com](https://linuxspeedtest.com/servers/)
 - Public iperf3 servers: [iperf3serverlist.net](https://iperf3serverlist.net/), [R0GGER/public-iperf3-servers](https://github.com/R0GGER/public-iperf3-servers), [iperf.fr](https://iperf.fr/iperf-servers.php), [HostKey documentation](https://hostkey.com/documentation/technical/exist_server_using/speedtest/)

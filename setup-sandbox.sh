@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.2.0"
+SCRIPT_VERSION="1.3.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -524,10 +524,86 @@ echo "IPv4:       $(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2
 echo "Gateway:    $(ip route show default 2>/dev/null | awk '{print $3; exit}')"
 echo "DNS:        $(awk '/^nameserver/ {print $2}' /etc/resolv.conf | paste -sd ' ')"
 echo
-echo "Try: speedtest-cli | speedtest-ookla | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
+echo "Try: speedtest-ookla | speedtest-find <city> | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
 EOF
 chmod 0755 /usr/local/bin/sandbox-info
 ok "Helper command 'sandbox-info' installed."
+
+if [[ " ${SELECTED[*]} " == *" bandwidth "* ]]; then
+  info "Installing helper command 'speedtest-find'..."
+  cat >/usr/local/bin/speedtest-find <<'EOF'
+#!/usr/bin/env bash
+# Search Speedtest (Ookla) servers anywhere in the world, by city or provider.
+# Uses the public server search of speedtest.net, the same one its website uses.
+set -euo pipefail
+
+API="https://www.speedtest.net/api/js/servers"
+LIMIT=20
+RAW=0
+
+usage() {
+  cat <<'EOF_USAGE'
+Usage: speedtest-find [-n <max>] [--json] <search term>
+
+Search Speedtest servers by city or provider name, worldwide.
+
+  -n <max>   Maximum number of results (default 20, max 100)
+  --json     Print the raw JSON answer
+
+Examples:
+  speedtest-find Frankfurt
+  speedtest-find -n 50 Tokyo
+  speedtest-find Vodafone
+
+Then test against a server with:  speedtest-ookla -s <ID>
+EOF_USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -n)        LIMIT="${2:?-n needs a number}"; shift ;;
+    --json)    RAW=1 ;;
+    -h|--help) usage; exit 0 ;;
+    --)        shift; break ;;
+    -*)        usage; exit 1 ;;
+    *)         break ;;
+  esac
+  shift
+done
+QUERY="$*"
+[[ -n "$QUERY" ]] || { usage; exit 1; }
+for cmd in curl jq; do
+  command -v "$cmd" >/dev/null 2>&1 || { echo "speedtest-find needs '$cmd': apt-get install -y $cmd" >&2; exit 1; }
+done
+
+if ! answer="$(curl -fsS --max-time 20 -G "${SPEEDTEST_FIND_API:-$API}" \
+      --data-urlencode "engine=js" --data-urlencode "search=$QUERY" --data-urlencode "limit=$LIMIT")"; then
+  echo "Could not reach speedtest.net. Check the connection and try again." >&2
+  exit 1
+fi
+# Remove a JSONP wrapper, if the answer has one
+answer="$(sed -E 's/^[^[{]*\(//; s/\);?[[:space:]]*$//' <<<"$answer")"
+
+if [[ $RAW -eq 1 ]]; then echo "$answer" | jq .; exit 0; fi
+
+if ! count="$(echo "$answer" | jq 'length' 2>/dev/null)"; then
+  echo "Unexpected answer from speedtest.net (try --json to see it)." >&2
+  exit 1
+fi
+if [[ "$count" -eq 0 ]]; then
+  echo "No servers found for '$QUERY'. Try a city name in English (e.g. Munich, Rome) or a provider name."
+  exit 0
+fi
+
+printf '%-7s %-30s %-24s %-18s %s\n' "ID" "PROVIDER" "LOCATION" "COUNTRY" "HOST"
+echo "$answer" | jq -r '.[] | [(.id|tostring), (.sponsor // ""), (.name // ""), (.country // ""), (.host // "")] | @tsv' |
+  awk -F'\t' '{ printf "%-7s %-30.30s %-24.24s %-18.18s %s\n", $1, $2, $3, $4, $5 }'
+echo
+echo "$count server(s). Test one with: speedtest-ookla -s <ID>"
+EOF
+  chmod 0755 /usr/local/bin/speedtest-find
+  ok "Helper command 'speedtest-find' installed."
+fi
 
 # --------------------------------------------------------------------------
 # 6. Cleanup and summary

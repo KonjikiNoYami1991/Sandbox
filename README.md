@@ -153,6 +153,7 @@ cd Proxmox-LXC-Sandbox && ./setup-sandbox.sh
 Besides the packages, the script:
 
 - 📶 installs the **official Ookla Speedtest client** as `speedtest-ookla`, in `/usr/local/bin`. The different name avoids a clash with Debian's `speedtest-cli`, so you get both;
+- 🔎 adds the **`speedtest-find`** command, which searches Speedtest servers in any city or country, e.g. `speedtest-find Frankfurt`;
 - 🧾 adds the **`sandbox-info`** command, which summarises the container's OS, resources, IP addresses, gateway and DNS;
 - 📊 starts **vnStat**, which begins collecting network traffic statistics;
 - 🌐 generates the `en_US.UTF-8` locale if it is missing, without touching the one already configured.
@@ -238,6 +239,7 @@ When it finishes, it prints a summary with the duration of each step.
 | `sandbox-info` | Container overview |
 | `speedtest-ookla` | Speed test with the official Ookla client |
 | `speedtest-cli` | Speed test with the open-source client |
+| `speedtest-find Frankfurt` | Find Speedtest servers in any city, to use with `speedtest-ookla -s <ID>` |
 | `mtr 1.1.1.1` | Traceroute with continuous ping, great for finding where packets get lost |
 | `dig example.com` | DNS lookup |
 | `nmap -sn 192.168.1.0/24` | List the live hosts on the subnet |
