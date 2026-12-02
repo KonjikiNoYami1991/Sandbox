@@ -11,7 +11,7 @@
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.3.8"
+SCRIPT_VERSION="1.4.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSION="1.2.0"
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
@@ -21,7 +21,7 @@ HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
 # Packages missing from the current Debian release are skipped with a warning.
 # --------------------------------------------------------------------------
 declare -A GROUPS_PKGS=(
-  [base]="ca-certificates gnupg apt-transport-https lsb-release locales tzdata sudo bash-completion less man-db file bc"
+  [base]="ca-certificates gnupg apt-transport-https lsb-release locales tzdata sudo bash-completion less man-db file bc whiptail"
   [network]="net-tools iproute2 iputils-ping iputils-tracepath iputils-arping traceroute mtr-tiny bind9-dnsutils ldnsutils whois netcat-openbsd socat telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping hping3 ngrep"
   [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
   [web]="curl wget httpie aria2 openssl openssh-client lftp"
@@ -709,7 +709,7 @@ echo "IPv4:       $(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2
 echo "Gateway:    $(ip route show default 2>/dev/null | awk '{print $3; exit}')"
 echo "DNS:        $(awk '/^nameserver/ {print $2}' /etc/resolv.conf | paste -sd ' ')"
 echo
-echo "Try: speedtest-ookla | speedtest-find <city> | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
+echo "Try: speedtest-menu | speedtest-find <city> | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
 EOF
 chmod 0755 /usr/local/bin/sandbox-info
 ok "Helper command 'sandbox-info' installed."
@@ -788,6 +788,347 @@ echo "$count server(s). Test one with: speedtest-ookla -s <ID>"
 EOF
   chmod 0755 /usr/local/bin/speedtest-find
   ok "Helper command 'speedtest-find' installed."
+
+  # Interactive speed test: menus to choose a city and a server, no typing.
+  # Re-running the setup script updates it.
+  info "Installing interactive speed test 'speedtest-menu'..."
+  cat >/usr/local/bin/speedtest-menu <<'SPEEDTEST_MENU_EOF'
+#!/usr/bin/env bash
+# speedtest-menu - interactive Speedtest by Ookla: pick a city and a server
+# from menus and run the test, like on the website, without typing commands.
+# Installed by setup-sandbox.sh (Proxmox LXC Sandbox).
+#
+#   speedtest-menu                 main menu
+#   speedtest-menu --city Milan    servers of one city (used by speedtest-<city>)
+#   speedtest-menu --list-cities   cities with a speedtest-<city> command
+set -uo pipefail
+
+OOKLA="${SPEEDTEST_OOKLA_BIN:-/usr/local/bin/speedtest-ookla}"
+API="${SPEEDTEST_FIND_API:-https://www.speedtest.net/api/js/servers}"
+[ -n "${HOME:-}" ] || { HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"; HOME="${HOME:-/root}"; export HOME; }
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/speedtest-menu"
+HISTORY="$DATA_DIR/history.csv"
+ACCEPTED="$DATA_DIR/license-accepted"
+TITLE="Speedtest by Ookla"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# --------------------------------------------------------------------------
+# Cities: "Label|search terms (comma separated)|country"
+# Several terms cover local and English names (Rome/Roma); the country
+# filters out homonyms (Rome, Georgia, USA).
+# --------------------------------------------------------------------------
+CITIES_ITALY=(
+  "Milan|Milan|Italy" "Rome|Rome,Roma|Italy" "Turin|Turin,Torino|Italy"
+  "Bologna|Bologna|Italy" "Florence|Florence,Firenze|Italy" "Naples|Naples,Napoli|Italy"
+  "Venice|Venice,Venezia|Italy" "Genoa|Genoa,Genova|Italy" "Padua|Padua,Padova|Italy"
+  "Verona|Verona|Italy" "Bari|Bari|Italy" "Palermo|Palermo|Italy"
+  "Catania|Catania|Italy" "Cagliari|Cagliari|Italy"
+)
+CITIES_EUROPE=(
+  "Frankfurt|Frankfurt|Germany" "Munich|Munich,Muenchen|Germany" "Berlin|Berlin|Germany"
+  "Amsterdam|Amsterdam|Netherlands" "Paris|Paris|France" "London|London|United Kingdom"
+  "Madrid|Madrid|Spain" "Barcelona|Barcelona|Spain" "Zurich|Zurich|Switzerland"
+  "Vienna|Vienna,Wien|Austria" "Brussels|Brussels,Bruxelles|Belgium" "Warsaw|Warsaw,Warszawa|Poland"
+  "Prague|Prague,Praha|" "Stockholm|Stockholm|Sweden" "Lisbon|Lisbon,Lisboa|Portugal"
+)
+CITIES_AMERICAS=(
+  "New York|New York|United States" "Los Angeles|Los Angeles|United States"
+  "Chicago|Chicago|United States" "Miami|Miami|United States" "Toronto|Toronto|Canada"
+  "Sao Paulo|Sao Paulo|Brazil" "Mexico City|Mexico City|Mexico"
+)
+CITIES_ASIA=(
+  "Tokyo|Tokyo|Japan" "Singapore|Singapore|Singapore" "Hong Kong|Hong Kong|"
+  "Mumbai|Mumbai|India" "Dubai|Dubai|" "Sydney|Sydney|Australia"
+  "Johannesburg|Johannesburg|South Africa"
+)
+
+slug() { echo "$1" | tr '[:upper:]' '[:lower:]' | tr ' ' '-'; }
+
+# --------------------------------------------------------------------------
+# User interface: whiptail when available, numbered menus otherwise
+# --------------------------------------------------------------------------
+USE_WHIPTAIL=0
+if [ "${SPEEDTEST_MENU_UI:-}" != "plain" ] && command -v whiptail >/dev/null 2>&1 && [ -t 0 ] && [ -t 1 ]; then
+  USE_WHIPTAIL=1
+fi
+
+term_size() {
+  ROWS=$(tput lines 2>/dev/null || echo 24); COLS=$(tput cols 2>/dev/null || echo 80)
+  H=$((ROWS - 4)); W=$((COLS - 6)); ((H > 30)) && H=30; ((W > 100)) && W=100; ((H < 12)) && H=12
+}
+
+# ui_menu "text" tag1 desc1 tag2 desc2 ... -> prints the chosen tag; fails on cancel
+ui_menu() {
+  local text="$1"; shift
+  if [ $USE_WHIPTAIL -eq 1 ]; then
+    term_size
+    whiptail --title "$TITLE" --menu "$text" "$H" "$W" $((H - 8)) "$@" 3>&1 1>&2 2>&3
+    return
+  fi
+  local i=1 tags=() choice
+  echo >&2; echo "== $text" >&2
+  while [ $# -gt 0 ]; do
+    if [ "${PLAIN_TAGS:-0}" -eq 1 ]; then printf '  %2d) %-14s %s\n' "$i" "$1" "$2" >&2; else printf '  %2d) %s\n' "$i" "$2" >&2; fi
+    tags+=("$1"); shift 2; i=$((i + 1))
+  done
+  printf '   0) Back / exit\n> ' >&2
+  read -r choice || return 1
+  [[ "$choice" =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= ${#tags[@]})) || return 1
+  echo "${tags[choice - 1]}"
+}
+
+ui_msg() {
+  if [ $USE_WHIPTAIL -eq 1 ]; then term_size; whiptail --title "$TITLE" --msgbox "$1" "$H" "$W"; else echo; echo "$1"; fi
+}
+
+ui_yesno() {
+  if [ $USE_WHIPTAIL -eq 1 ]; then term_size; whiptail --title "$TITLE" --yesno "$1" "$H" "$W"; return; fi
+  local a; echo; echo "$1"; printf '[y/N] '; read -r a || return 1; [[ "$a" =~ ^[YysS]$ ]]
+}
+
+ui_input() {
+  if [ $USE_WHIPTAIL -eq 1 ]; then term_size; whiptail --title "$TITLE" --inputbox "$1" 10 "$W" 3>&1 1>&2 2>&3; return; fi
+  local a; echo >&2; printf '%s ' "$1" >&2; read -r a || return 1; echo "$a"
+}
+
+ui_textfile() {
+  if [ $USE_WHIPTAIL -eq 1 ]; then term_size; whiptail --title "$1" --scrolltext --textbox "$2" "$H" "$W"; else echo; cat "$2"; fi
+}
+
+pause() { echo; printf 'Press Enter to go back to the menu... '; read -r _ || true; }
+
+# --------------------------------------------------------------------------
+# Servers from the public search of speedtest.net
+# Prints "id<TAB>provider<TAB>city<TAB>country" lines, nearest first
+# --------------------------------------------------------------------------
+fetch_servers() {
+  local terms="$1" country="$2" term all="$TMP/all.json" out
+  : >"$all"
+  IFS=',' read -r -a list <<<"$terms"
+  [ ${#list[@]} -gt 0 ] || list=("")
+  for term in "${list[@]}"; do
+    out="$(curl -fsS --max-time 20 -G "$API" --data-urlencode "engine=js" \
+            --data-urlencode "search=$term" --data-urlencode "limit=100" 2>/dev/null)" || continue
+    sed -E 's/^[^[{]*\(//; s/\);?[[:space:]]*$//' <<<"$out" >>"$all"
+  done
+  [ -s "$all" ] || return 1
+  # Merge, remove duplicates, keep the requested country (all of them if none matches)
+  jq -rs --arg c "$country" '
+      (add // []) | unique_by(.id) | sort_by(.distance | tonumber? // 0)
+      | (if $c == "" then . else (map(select(.country == $c)) as $f | if ($f | length) > 0 then $f else . end) end)
+      | .[] | [(.id | tostring), (.sponsor // "?"), (.name // "?"), (.country // "?")] | @tsv' "$all" 2>/dev/null
+}
+
+# --------------------------------------------------------------------------
+# License and test run
+# --------------------------------------------------------------------------
+ensure_license() {
+  [ -f "$ACCEPTED" ] && return 0
+  if ui_yesno "Ookla requires you to accept its license and privacy policy before running a test:
+
+  https://www.speedtest.net/about/eula
+  https://www.speedtest.net/about/privacy
+
+Do you accept them?"; then
+    mkdir -p "$DATA_DIR" && date '+%F %T' >"$ACCEPTED"
+    return 0
+  fi
+  ui_msg "Without accepting the license the test cannot run."
+  return 1
+}
+
+# run_test [server-id] [provider] [city]
+run_test() {
+  local id="${1:-}" provider="${2:-automatic}" city="${3:-}" args=() out="$TMP/result.txt"
+  ensure_license || return
+  [ -x "$OOKLA" ] || command -v "$OOKLA" >/dev/null 2>&1 || { ui_msg "speedtest-ookla is not installed. Run setup-sandbox.sh again."; return; }
+  args=(--accept-license --accept-gdpr)
+  [ -n "$id" ] && args+=(-s "$id")
+  clear 2>/dev/null || true
+  echo "=== Speedtest by Ookla - $provider${city:+ ($city)}${id:+ - server $id} ==="
+  echo
+  "$OOKLA" "${args[@]}" 2>&1 | tee "$out"
+  local rc=${PIPESTATUS[0]}
+
+  # Summary from the human-readable output (last value of each line)
+  local clean="$TMP/clean.txt" ping down up loss url
+  tr '\r' '\n' <"$out" >"$clean"
+  ping="$(awk '/Idle Latency:/ {v = $3 " " $4} END {print v}' "$clean")"
+  down="$(awk '/^ *Download:/ {v = $2 " " $3} END {print v}' "$clean")"
+  up="$(awk '/^ *Upload:/ {v = $2 " " $3} END {print v}' "$clean")"
+  loss="$(awk '/Packet Loss:/ {v = $3} END {print v}' "$clean")"
+  url="$(awk '/Result URL:/ {v = $3} END {print v}' "$clean")"
+
+  echo
+  if [ "$rc" -eq 0 ] && [ -n "$down" ]; then
+    echo "+------------------------------------------------+"
+    printf '| %-14s %-31s |\n' "Download" "$down" "Upload" "$up" "Ping (idle)" "$ping" "Packet loss" "${loss:-n/a}"
+    echo "+------------------------------------------------+"
+    mkdir -p "$DATA_DIR"
+    [ -f "$HISTORY" ] || echo "date,server_id,provider,city,ping,download,upload,packet_loss,result_url" >"$HISTORY"
+    printf '"%s","%s","%s","%s","%s","%s","%s","%s","%s"\n' "$(date '+%F %T')" "${id:-auto}" "$provider" "$city" \
+      "$ping" "$down" "$up" "${loss:-}" "${url:-}" >>"$HISTORY"
+    echo "Saved to the history ($HISTORY)."
+  else
+    echo "The test did not complete (exit code $rc). Try another server."
+  fi
+  pause
+}
+
+# --------------------------------------------------------------------------
+# Menus
+# --------------------------------------------------------------------------
+# servers_menu "Label" "terms" "country"
+servers_menu() {
+  local label="$1" terms="$2" country="$3" lines=() items=() choice line id prov city ctry
+  [ $USE_WHIPTAIL -eq 1 ] && { term_size; whiptail --title "$TITLE" --infobox "Looking for servers in $label..." 7 50; }
+  mapfile -t lines < <(fetch_servers "$terms" "$country")
+  if [ ${#lines[@]} -eq 0 ]; then
+    ui_msg "No servers found for $label, or speedtest.net could not be reached."
+    return
+  fi
+  for line in "${lines[@]}"; do
+    IFS=$'\t' read -r id prov city ctry <<<"$line"
+    items+=("$id" "$(printf '%-30.30s %s, %s' "$prov" "$city" "$ctry")")
+  done
+  while true; do
+    choice="$(PLAIN_TAGS=1 ui_menu "$label: ${#lines[@]} servers. Choose one and press Enter (Esc = back)." "${items[@]}")" || return
+    for line in "${lines[@]}"; do
+      IFS=$'\t' read -r id prov city ctry <<<"$line"
+      [ "$id" = "$choice" ] && { run_test "$id" "$prov" "$city"; break; }
+    done
+  done
+}
+
+cities_menu() {
+  local region="$1"; shift
+  local entries=("$@") items=() e label terms country choice
+  for e in "${entries[@]}"; do IFS='|' read -r label terms country <<<"$e"; items+=("$label" "${country:-}"); done
+  while true; do
+    choice="$(PLAIN_TAGS=1 ui_menu "$region: choose a city" "${items[@]}")" || return
+    for e in "${entries[@]}"; do
+      IFS='|' read -r label terms country <<<"$e"
+      [ "$label" = "$choice" ] && { servers_menu "$label" "$terms" "$country"; break; }
+    done
+  done
+}
+
+history_screen() {
+  if [ ! -s "$HISTORY" ]; then ui_msg "No results yet: run a test first."; return; fi
+  { echo "Last 30 results (full file: $HISTORY)"; echo
+    printf '%-19s  %-22s  %-13s  %-13s  %s\n' "DATE" "SERVER" "DOWNLOAD" "UPLOAD" "PING"
+    grep -v '^date,' "$HISTORY" | tail -n 30 | tac | awk -F'","' '{
+        for (i = 1; i <= NF; i++) gsub(/"/, "", $i)
+        printf "%-19s  %-22.22s  %-13s  %-13s  %s\n", $1, $3, $6, $7, $5 }'
+  } >"$TMP/history.txt"
+  ui_textfile "Results history" "$TMP/history.txt"
+}
+
+help_screen() {
+  cat >"$TMP/help.txt" <<'EOF'
+WHICH SERVER SHOULD I CHOOSE?
+
+- Your own provider's server, in your city or the nearest one:
+  shows whether you get the speed you pay for. This is the test your
+  provider's support will ask for.
+
+- Another provider's server, in the same city:
+  shows how well your provider is connected to the rest of the internet,
+  closer to everyday use.
+
+- A server in a big European hub (Milan, Frankfurt, Amsterdam, Paris, London):
+  shows international performance. Latency grows with distance.
+
+- A server on another continent (New York, Tokyo...):
+  useful to check long-distance routes; lower speeds there are normal.
+
+TIPS
+- Run at least three tests, at different times of day, and compare.
+- Avoid using the network for other things during the test.
+- A container measures the whole path: host, bridge and router included.
+  For the raw speed of your local network, use iperf3 instead.
+- Every result is saved in the history (main menu).
+EOF
+  ui_textfile "Which server should I choose?" "$TMP/help.txt"
+}
+
+main_menu() {
+  local choice q
+  while true; do
+    choice="$(ui_menu "Choose a test. Arrows to move, Enter to confirm, Esc to exit." \
+      quick   "Quick test - best server chosen automatically" \
+      nearby  "Nearby servers - pick one from the list" \
+      italy   "Italy - choose a city" \
+      europe  "Europe - choose a city" \
+      americas "Americas - choose a city" \
+      asia    "Asia, Oceania, Africa - choose a city" \
+      search  "Search a city or provider (type its name)" \
+      history "Results history" \
+      help    "Which server should I choose?" \
+      exit    "Exit")" || break
+    case "$choice" in
+      quick)    run_test ;;
+      nearby)   servers_menu "Nearby servers" "" "" ;;
+      italy)    cities_menu "Italy" "${CITIES_ITALY[@]}" ;;
+      europe)   cities_menu "Europe" "${CITIES_EUROPE[@]}" ;;
+      americas) cities_menu "Americas" "${CITIES_AMERICAS[@]}" ;;
+      asia)     cities_menu "Asia, Oceania, Africa" "${CITIES_ASIA[@]}" ;;
+      search)   q="$(ui_input "City or provider name (e.g. Munich, Vodafone):")" && [ -n "$q" ] && servers_menu "$q" "$q" "" ;;
+      history)  history_screen ;;
+      help)     help_screen ;;
+      exit)     break ;;
+    esac
+  done
+  clear 2>/dev/null || true
+}
+
+# --------------------------------------------------------------------------
+need_tools() {
+  local t
+  for t in curl jq; do
+    command -v "$t" >/dev/null 2>&1 || { echo "speedtest-menu needs $t: apt-get install -y $t" >&2; exit 1; }
+  done
+}
+
+case "${1:-}" in
+  --list-cities)
+    for e in "${CITIES_ITALY[@]}" "${CITIES_EUROPE[@]}" "${CITIES_AMERICAS[@]}" "${CITIES_ASIA[@]}"; do
+      IFS='|' read -r label _ _ <<<"$e"; echo "$(slug "$label")|$label"
+    done ;;
+  --city)
+    target="${2:?--city needs a city name}"
+    need_tools
+    for e in "${CITIES_ITALY[@]}" "${CITIES_EUROPE[@]}" "${CITIES_AMERICAS[@]}" "${CITIES_ASIA[@]}"; do
+      IFS='|' read -r label terms country <<<"$e"
+      if [ "$(slug "$label")" = "$(slug "$target")" ]; then servers_menu "$label" "$terms" "$country"; clear 2>/dev/null || true; exit 0; fi
+    done
+    servers_menu "$target" "$target" ""; clear 2>/dev/null || true ;;
+  -h|--help)
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)
+    need_tools
+    main_menu ;;
+esac
+SPEEDTEST_MENU_EOF
+  chmod 0755 /usr/local/bin/speedtest-menu
+
+  # One command per city (speedtest-milan, speedtest-rome...), generated from
+  # the city list of speedtest-menu. Old ones are removed first, so cities
+  # dropped from the list disappear on the next run.
+  LAUNCHER_MARK="# speedtest-menu city launcher (setup-sandbox.sh)"
+  for f in /usr/local/bin/speedtest-*; do
+    [[ -f "$f" ]] && grep -qF "$LAUNCHER_MARK" "$f" 2>/dev/null && rm -f "$f"
+  done
+  CITY_COUNT=0
+  while IFS='|' read -r city_slug city_label; do
+    [[ -n "$city_slug" ]] || continue
+    printf '#!/bin/sh\n%s\n# Speed test against the servers of %s\nexec /usr/local/bin/speedtest-menu --city "%s"\n' \
+      "$LAUNCHER_MARK" "$city_label" "$city_label" >"/usr/local/bin/speedtest-$city_slug"
+    chmod 0755 "/usr/local/bin/speedtest-$city_slug"
+    CITY_COUNT=$((CITY_COUNT + 1))
+  done < <(/usr/local/bin/speedtest-menu --list-cities)
+  ok "Interactive speed test installed: 'speedtest-menu' and $CITY_COUNT city commands (e.g. speedtest-milan)."
 fi
 
 # --------------------------------------------------------------------------

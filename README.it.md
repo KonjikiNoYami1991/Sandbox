@@ -26,6 +26,7 @@ Il container lo crei tu, come preferisci: lo script pensa solo a quello che c'è
 - [Installazione rapida](#-installazione-rapida)
 - [Altri modi di installazione](#-altri-modi-di-installazione)
 - [Cosa viene installato](#-cosa-viene-installato)
+- [Aggiornamento](#-aggiornamento)
 - [Opzioni](#-opzioni)
 - [Esempi](#-esempi)
 - [Cosa vedi durante l'esecuzione](#-cosa-vedi-durante-lesecuzione)
@@ -138,11 +139,21 @@ cd Proxmox-LXC-Sandbox && ./setup-sandbox.sh
 
 </details>
 
+## 🔄 Aggiornamento
+
+Per aggiornare tutto (script, `speedtest-menu`, comandi delle città, comandi di supporto), rilancia il comando d'installazione. I pacchetti già installati vengono saltati, quindi ci mette pochi secondi:
+
+```bash
+bash <(curl -fsSL "https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh?nocache=$(date +%s)") -y --skip-upgrade
+```
+
+La parte `?nocache=...` evita di ricevere una copia tenuta in cache da GitHub, fino a 5 minuti dopo un aggiornamento. La prima riga dell'output mostra la versione in esecuzione.
+
 ## 🧰 Cosa viene installato
 
 | Gruppo | A cosa serve | Pacchetti |
 |--------|--------------|-----------|
-| `base` | Fondamenta del sistema, **sempre incluso** | ca-certificates, gnupg, apt-transport-https, lsb-release, locales, tzdata, sudo, bash-completion, less, man-db, file, bc |
+| `base` | Fondamenta del sistema, **sempre incluso** | ca-certificates, gnupg, apt-transport-https, lsb-release, locales, tzdata, sudo, bash-completion, less, man-db, file, bc, whiptail |
 | `network` | Diagnostica e analisi di rete | net-tools, iproute2, iputils-ping, iputils-tracepath, iputils-arping, traceroute, mtr-tiny, bind9-dnsutils, ldnsutils, whois, netcat-openbsd, socat, telnet, ethtool, ipcalc, sipcalc, nmap, tcpdump, tshark, arp-scan, fping, hping3, ngrep |
 | `bandwidth` | Test di velocità e monitoraggio del traffico | speedtest-cli, iperf3, iperf, nload, iftop, bmon, nethogs, vnstat + Ookla Speedtest CLI |
 | `web` | Download, HTTP e connessioni remote | curl, wget, httpie, aria2, openssl, openssh-client, lftp |
@@ -153,6 +164,7 @@ cd Proxmox-LXC-Sandbox && ./setup-sandbox.sh
 Oltre ai pacchetti, lo script:
 
 - 📶 installa il **client ufficiale Ookla Speedtest** come `speedtest-ookla`, in `/usr/local/bin`. Il nome diverso evita il conflitto con `speedtest-cli` di Debian, così hai entrambi;
+- 🎛️ aggiunge **`speedtest-menu`**, uno speedtest interattivo: scegli zona, città e server dai menu, senza scrivere, come sul sito. Ogni città principale ha anche un suo comando, es. `speedtest-milan`, `speedtest-frankfurt`, `speedtest-new-york`;
 - 🔎 aggiunge il comando **`speedtest-find`**, che cerca i server Speedtest in qualsiasi città o paese, es. `speedtest-find Frankfurt`;
 - 🧾 aggiunge il comando **`sandbox-info`**, che riassume OS, risorse, indirizzi IP, gateway e DNS del container;
 - 📊 avvia **vnStat**, che comincia a raccogliere le statistiche del traffico di rete;
@@ -238,6 +250,8 @@ Alla fine stampa un riepilogo con la durata di ogni fase.
 | Comando | Cosa fa |
 |---------|---------|
 | `sandbox-info` | Riepilogo del container |
+| `speedtest-menu` | Speedtest interattivo: scegli città e server dai menu |
+| `speedtest-milan` | Server di Milano, pronti per il test (un comando per ogni città principale) |
 | `speedtest-ookla` | Test di velocità con il client ufficiale Ookla |
 | `speedtest-cli` | Test di velocità con il client open source |
 | `speedtest-find Frankfurt` | Trova i server Speedtest in qualsiasi città, da usare con `speedtest-ookla -s <ID>` |

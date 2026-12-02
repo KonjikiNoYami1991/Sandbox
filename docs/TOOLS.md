@@ -18,6 +18,7 @@ In a Proxmox LXC container the network interface is usually called `eth0`. Repla
 ## 📑 Contents
 
 - [Speed tests](#-speed-tests)
+  - [Interactive speed test](#interactive-speed-test-speedtest-menu)
   - [Ookla Speedtest CLI](#ookla-speedtest-cli-speedtest-ookla)
   - [speedtest-cli](#speedtest-cli)
   - [Finding servers anywhere](#finding-servers-anywhere-speedtest-find)
@@ -38,6 +39,45 @@ In a Proxmox LXC container the network interface is usually called `eth0`. Repla
 ---
 
 ## 📶 Speed tests
+
+### Interactive speed test: `speedtest-menu`
+
+The easiest way to run a speed test, like on the website, **without typing commands**: everything is chosen from menus, with the arrow keys and Enter.
+
+```bash
+speedtest-menu
+```
+
+| Menu entry | What it does |
+|------------|--------------|
+| Quick test | Test against the best server, chosen automatically by Ookla |
+| Nearby servers | List of the servers closest to you, pick one |
+| Italy / Europe / Americas / Asia, Oceania, Africa | Choose a city, then one of its servers |
+| Search a city or provider | For places not in the lists (the only entry where you type) |
+| Results history | Your last 30 results: date, server, download, upload, ping |
+| Which server should I choose? | Short guide, see [How to choose](#reference-servers) |
+
+How it works:
+
+1. Choose an area, then a city: the menu downloads the list of servers **active right now** in that city, from the same public search used by speedtest.net, so it never goes out of date.
+2. Choose a server: the test starts and shows live progress, exactly like `speedtest-ookla`.
+3. At the end you get a summary box (download, upload, ping, packet loss), and the result is saved to the history. Press Enter to go back to the menu and test another server.
+
+The first time, the menu asks you to accept Ookla's license and privacy policy (Yes/No). The history is kept in `~/.local/share/speedtest-menu/history.csv`, which you can open in a spreadsheet.
+
+**One command per city.** To skip the first menus, every city in the lists also has its own command, which opens its servers directly:
+
+| Area | Commands |
+|------|----------|
+| 🇮🇹 Italy | `speedtest-milan` · `speedtest-rome` · `speedtest-turin` · `speedtest-bologna` · `speedtest-florence` · `speedtest-naples` · `speedtest-venice` · `speedtest-genoa` · `speedtest-padua` · `speedtest-verona` · `speedtest-bari` · `speedtest-palermo` · `speedtest-catania` · `speedtest-cagliari` |
+| 🇪🇺 Europe | `speedtest-frankfurt` · `speedtest-munich` · `speedtest-berlin` · `speedtest-amsterdam` · `speedtest-paris` · `speedtest-london` · `speedtest-madrid` · `speedtest-barcelona` · `speedtest-zurich` · `speedtest-vienna` · `speedtest-brussels` · `speedtest-warsaw` · `speedtest-prague` · `speedtest-stockholm` · `speedtest-lisbon` |
+| 🌎 Americas | `speedtest-new-york` · `speedtest-los-angeles` · `speedtest-chicago` · `speedtest-miami` · `speedtest-toronto` · `speedtest-sao-paulo` · `speedtest-mexico-city` |
+| 🌏 Asia, Oceania, Africa | `speedtest-tokyo` · `speedtest-singapore` · `speedtest-hong-kong` · `speedtest-mumbai` · `speedtest-dubai` · `speedtest-sydney` · `speedtest-johannesburg` |
+
+> [!TIP]
+> **Which one to choose?** Start with your own city, or the nearest one: test first your provider's server, then another provider's. Then try a big European hub (`speedtest-milan`, `speedtest-frankfurt`, `speedtest-amsterdam`) to see international performance. Distant cities (`speedtest-new-york`, `speedtest-tokyo`) show long-distance routes: lower speeds and higher latency are normal there.
+
+Re-running the setup script updates `speedtest-menu` and regenerates the city commands.
 
 ### Ookla Speedtest CLI (`speedtest-ookla`)
 
