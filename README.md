@@ -2,81 +2,81 @@
 
 # 🧪 Proxmox LXC Sandbox
 
-**Da container Debian vuoto a sandbox di rete e diagnostica, con un solo comando.**
+**From an empty Debian container to a networking and diagnostics sandbox, with a single command.**
 
 ![Debian](https://img.shields.io/badge/Debian-12%20%7C%2013-A81D33?logo=debian&logoColor=white)
 ![Proxmox VE](https://img.shields.io/badge/Proxmox%20VE-LXC-E57000?logo=proxmox&logoColor=white)
 ![Bash](https://img.shields.io/badge/Bash-script-4EAA25?logo=gnubash&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
-🇮🇹 **Italiano** · 🇬🇧 [English](README.en.md)
+🇬🇧 **English** · 🇮🇹 [Italiano](README.it.md)
 
 </div>
 
 ---
 
-Uno script bash che prende un **container LXC Debian appena creato su Proxmox VE** e lo trasforma in una **sandbox** pronta all'uso. Dentro trovi strumenti di rete, test di banda, diagnostica di sistema e le utility da riga di comando di tutti i giorni.
+A bash script that takes a **freshly created Debian LXC container on Proxmox VE** and turns it into a ready-to-use **sandbox**. Inside you get networking tools, bandwidth tests, system diagnostics and everyday command-line utilities.
 
-Il container lo crei tu, come preferisci: lo script pensa solo a quello che c'è dentro.
+You create the container however you like: the script only takes care of what goes inside it.
 
-## 📑 Indice
+## 📑 Table of contents
 
-- [Caratteristiche](#-caratteristiche)
-- [Requisiti](#-requisiti)
-- [Installazione rapida](#-installazione-rapida)
-- [Altri modi di installazione](#-altri-modi-di-installazione)
-- [Cosa viene installato](#-cosa-viene-installato)
-- [Opzioni](#-opzioni)
-- [Esempi](#-esempi)
-- [Primi passi nella sandbox](#-primi-passi-nella-sandbox)
-- [Note su LXC](#-note-su-lxc)
-- [Risoluzione problemi](#-risoluzione-problemi)
-- [Licenza](#-licenza)
+- [Features](#-features)
+- [Requirements](#-requirements)
+- [Quick install](#-quick-install)
+- [Other ways to install](#-other-ways-to-install)
+- [What gets installed](#-what-gets-installed)
+- [Options](#-options)
+- [Examples](#-examples)
+- [First steps in the sandbox](#-first-steps-in-the-sandbox)
+- [LXC notes](#-lxc-notes)
+- [Troubleshooting](#-troubleshooting)
+- [License](#-license)
 
-## ✨ Caratteristiche
+## ✨ Features
 
-- 🚀 **Un comando e via**: lo scarichi e lo lanci direttamente dalla shell del container.
-- 🧩 **Modulare**: i pacchetti sono divisi in gruppi; installi solo quelli che ti servono.
-- 🛡️ **Tollerante**: se un pacchetto non esiste nella tua versione di Debian, viene saltato con un avviso e l'installazione prosegue.
-- 🔁 **Rilanciabile**: puoi eseguirlo più volte senza effetti collaterali, ad esempio per aggiungere un gruppo in un secondo momento.
-- 🪶 **Leggero**: niente Docker, niente servizi esposti in rete, installazione con `--no-install-recommends`.
-- 📝 **Tracciabile**: ogni operazione viene registrata in `/var/log/setup-sandbox.log`.
+- 🚀 **One command and you're done**: download and run it straight from the container's shell.
+- 🧩 **Modular**: packages are split into groups; install only the ones you need.
+- 🛡️ **Forgiving**: if a package doesn't exist in your Debian release, it is skipped with a warning and the installation carries on.
+- 🔁 **Re-runnable**: you can run it again safely, for example to add a group later.
+- 🪶 **Lightweight**: no Docker, no network-facing services, installs with `--no-install-recommends`.
+- 📝 **Traceable**: every step is logged to `/var/log/setup-sandbox.log`.
 
-## 📋 Requisiti
+## 📋 Requirements
 
-| Requisito | Dettaglio |
-|-----------|-----------|
-| Sistema | Debian 12 (bookworm) o Debian 13 (trixie) |
-| Ambiente | Container LXC su Proxmox VE (privilegiato o non privilegiato) |
-| Utente | `root` |
-| Rete | Accesso a internet per scaricare i pacchetti |
-| Risorse | 1 vCPU, 512 MB di RAM, 4 GB di disco (8 GB se installi il gruppo `dev`) |
+| Requirement | Details |
+|-------------|---------|
+| System | Debian 12 (bookworm) or Debian 13 (trixie) |
+| Environment | LXC container on Proxmox VE (privileged or unprivileged) |
+| User | `root` |
+| Network | Internet access to download packages |
+| Resources | 1 vCPU, 512 MB RAM, 4 GB disk (8 GB if you install the `dev` group) |
 
-## ⚡ Installazione rapida
+## ⚡ Quick install
 
-Apri la shell del container come `root` (con `pct enter <CTID>` dall'host o dalla console di Proxmox) e lancia:
+Open the container's shell as `root` (with `pct enter <CTID>` from the host, or from the Proxmox console) and run:
 
 ```bash
 apt-get update && apt-get install -y curl && bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh)
 ```
 
-Il comando installa `curl` (nei template Debian minimali può mancare), scarica lo script e lo avvia. Prima di installare qualsiasi cosa, lo script ti mostra i gruppi scelti e chiede conferma.
+The command installs `curl` (it may be missing from minimal Debian templates), downloads the script and runs it. Before installing anything, the script shows the selected groups and asks for confirmation.
 
-Per un'installazione completamente automatica, aggiungi le opzioni in fondo:
+For a fully unattended installation, append the options at the end:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh) -y --timezone Europe/Rome
+bash <(curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh) -y --timezone Europe/London
 ```
 
 > [!TIP]
-> Eseguire uno script scaricato da internet richiede fiducia. Se preferisci, scaricalo e leggilo prima di lanciarlo: trovi come farlo nella sezione qui sotto.
+> Running a script downloaded from the internet requires trust. If you prefer, download it and read it before running it: the section below shows how.
 
-## 📦 Altri modi di installazione
+## 📦 Other ways to install
 
 <details>
-<summary><b>Con la pipe classica (<code>curl | bash</code>)</b></summary>
+<summary><b>With the classic pipe (<code>curl | bash</code>)</b></summary>
 
-Le opzioni vanno passate dopo `-s --`:
+Options go after `-s --`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh | bash -s -- -y
@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandb
 </details>
 
 <details>
-<summary><b>Scaricare, controllare e lanciare</b></summary>
+<summary><b>Download, review, run</b></summary>
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KonjikiNoYami1991/Proxmox-LXC-Sandbox/main/setup-sandbox.sh -o setup-sandbox.sh
@@ -102,9 +102,9 @@ chmod +x setup-sandbox.sh && ./setup-sandbox.sh
 </details>
 
 <details>
-<summary><b>Dall'host Proxmox, senza entrare nel container</b></summary>
+<summary><b>From the Proxmox host, without entering the container</b></summary>
 
-Scarica lo script sull'host, poi copialo nel container ed eseguilo (sostituisci `<CTID>` con l'ID del container):
+Download the script on the host, then copy it into the container and run it (replace `<CTID>` with the container ID):
 
 ```bash
 pct push <CTID> setup-sandbox.sh /root/setup-sandbox.sh --perms 755
@@ -117,7 +117,7 @@ pct exec <CTID> -- /root/setup-sandbox.sh -y
 </details>
 
 <details>
-<summary><b>Clonando il repository</b></summary>
+<summary><b>By cloning the repository</b></summary>
 
 ```bash
 apt-get update && apt-get install -y git
@@ -133,128 +133,128 @@ cd Proxmox-LXC-Sandbox && ./setup-sandbox.sh
 
 </details>
 
-## 🧰 Cosa viene installato
+## 🧰 What gets installed
 
-| Gruppo | A cosa serve | Pacchetti |
-|--------|--------------|-----------|
-| `base` | Fondamenta del sistema, **sempre incluso** | ca-certificates, gnupg, apt-transport-https, lsb-release, locales, tzdata, sudo, bash-completion, less, man-db, file, bc |
-| `network` | Diagnostica e analisi di rete | net-tools, iproute2, iputils-ping, iputils-tracepath, iputils-arping, traceroute, mtr-tiny, bind9-dnsutils, ldnsutils, whois, netcat-openbsd, socat, telnet, ethtool, ipcalc, sipcalc, nmap, tcpdump, tshark, arp-scan, fping, hping3, ngrep |
-| `bandwidth` | Test di velocità e monitoraggio del traffico | speedtest-cli, iperf3, iperf, nload, iftop, bmon, nethogs, vnstat + Ookla Speedtest CLI |
-| `web` | Download, HTTP e connessioni remote | curl, wget, httpie, aria2, openssl, openssh-client, lftp |
-| `system` | Monitoraggio e debug del sistema | htop, btop, atop, sysstat, lsof, strace, psmisc, procps, pciutils, usbutils, iotop, ncdu, tree |
-| `tools` | Editor, terminale e archivi | vim, nano, tmux, screen, git, jq, rsync, zip, unzip, p7zip-full, xz-utils, zstd |
-| `dev` | Scripting e compilazione | python3, python3-pip, python3-venv, build-essential |
+| Group | Purpose | Packages |
+|-------|---------|----------|
+| `base` | System foundations, **always included** | ca-certificates, gnupg, apt-transport-https, lsb-release, locales, tzdata, sudo, bash-completion, less, man-db, file, bc |
+| `network` | Network diagnostics and analysis | net-tools, iproute2, iputils-ping, iputils-tracepath, iputils-arping, traceroute, mtr-tiny, bind9-dnsutils, ldnsutils, whois, netcat-openbsd, socat, telnet, ethtool, ipcalc, sipcalc, nmap, tcpdump, tshark, arp-scan, fping, hping3, ngrep |
+| `bandwidth` | Speed tests and traffic monitoring | speedtest-cli, iperf3, iperf, nload, iftop, bmon, nethogs, vnstat + Ookla Speedtest CLI |
+| `web` | Downloads, HTTP and remote connections | curl, wget, httpie, aria2, openssl, openssh-client, lftp |
+| `system` | System monitoring and debugging | htop, btop, atop, sysstat, lsof, strace, psmisc, procps, pciutils, usbutils, iotop, ncdu, tree |
+| `tools` | Editors, terminal and archives | vim, nano, tmux, screen, git, jq, rsync, zip, unzip, p7zip-full, xz-utils, zstd |
+| `dev` | Scripting and compiling | python3, python3-pip, python3-venv, build-essential |
 
-Oltre ai pacchetti, lo script:
+Besides the packages, the script:
 
-- 📶 installa il **client ufficiale Ookla Speedtest** come `speedtest-ookla`, in `/usr/local/bin`. Il nome diverso evita il conflitto con `speedtest-cli` di Debian, così hai entrambi;
-- 🧾 aggiunge il comando **`sandbox-info`**, che riassume OS, risorse, indirizzi IP, gateway e DNS del container;
-- 📊 avvia **vnStat**, che comincia a raccogliere le statistiche del traffico di rete;
-- 🌐 genera il locale `en_US.UTF-8`, se manca, senza toccare quello già configurato.
+- 📶 installs the **official Ookla Speedtest client** as `speedtest-ookla`, in `/usr/local/bin`. The different name avoids a clash with Debian's `speedtest-cli`, so you get both;
+- 🧾 adds the **`sandbox-info`** command, which summarises the container's OS, resources, IP addresses, gateway and DNS;
+- 📊 starts **vnStat**, which begins collecting network traffic statistics;
+- 🌐 generates the `en_US.UTF-8` locale if it is missing, without touching the one already configured.
 
 > [!NOTE]
-> Puoi vedere l'elenco aggiornato dei gruppi in qualsiasi momento con `./setup-sandbox.sh --list`.
+> You can see the current list of groups at any time with `./setup-sandbox.sh --list`.
 
-## 🔧 Opzioni
+## 🔧 Options
 
-| Opzione | Descrizione |
-|---------|-------------|
-| `-y`, `--yes` | Non chiede conferma |
-| `--skip-upgrade` | Salta l'aggiornamento completo del sistema (`apt full-upgrade`) |
-| `--no-ookla` | Non installa il client Ookla Speedtest |
-| `--only <gruppi>` | Installa solo i gruppi indicati, separati da virgola |
-| `--exclude <gruppi>` | Esclude i gruppi indicati, separati da virgola |
-| `--timezone <tz>` | Imposta il fuso orario, es. `Europe/Rome` |
-| `--list` | Mostra gruppi e pacchetti, poi esce |
-| `-h`, `--help` | Mostra l'aiuto |
+| Option | Description |
+|--------|-------------|
+| `-y`, `--yes` | Do not ask for confirmation |
+| `--skip-upgrade` | Skip the full system upgrade (`apt full-upgrade`) |
+| `--no-ookla` | Do not install the Ookla Speedtest client |
+| `--only <groups>` | Install only the given groups, comma separated |
+| `--exclude <groups>` | Skip the given groups, comma separated |
+| `--timezone <tz>` | Set the timezone, e.g. `Europe/London` |
+| `--list` | Show groups and packages, then exit |
+| `-h`, `--help` | Show the help |
 
-| Variabile d'ambiente | Descrizione |
+| Environment variable | Description |
 |----------------------|-------------|
-| `EXTRA_PACKAGES` | Pacchetti aggiuntivi da installare, separati da spazio |
+| `EXTRA_PACKAGES` | Additional packages to install, space separated |
 
-## 💡 Esempi
+## 💡 Examples
 
-Solo strumenti di rete e test di banda:
+Networking and bandwidth tools only:
 
 ```bash
 ./setup-sandbox.sh -y --only network,bandwidth
 ```
 
-Tutto tranne gli strumenti di sviluppo, con il fuso orario italiano:
+Everything except the development tools, with a specific timezone:
 
 ```bash
-./setup-sandbox.sh -y --exclude dev --timezone Europe/Rome
+./setup-sandbox.sh -y --exclude dev --timezone Europe/London
 ```
 
-Con qualche pacchetto in più:
+With a few extra packages:
 
 ```bash
 EXTRA_PACKAGES="neovim ripgrep fd-find" ./setup-sandbox.sh -y
 ```
 
-Aggiungere un gruppo in un secondo momento, senza rifare l'aggiornamento del sistema:
+Add a group later, without upgrading the system again:
 
 ```bash
 ./setup-sandbox.sh -y --skip-upgrade --only dev
 ```
 
-## 🏁 Primi passi nella sandbox
+## 🏁 First steps in the sandbox
 
-| Comando | Cosa fa |
-|---------|---------|
-| `sandbox-info` | Riepilogo del container |
-| `speedtest-ookla` | Test di velocità con il client ufficiale Ookla |
-| `speedtest-cli` | Test di velocità con il client open source |
-| `mtr 1.1.1.1` | Traceroute con ping continuo, ottimo per trovare dove si perdono pacchetti |
-| `dig example.com` | Interrogazione DNS |
-| `nmap -sn 192.168.1.0/24` | Elenco degli host attivi nella sottorete |
-| `iperf3 -c <server>` | Misura della banda verso un server iperf3 |
-| `nload` | Traffico di rete in tempo reale |
-| `vnstat` | Statistiche storiche del traffico |
-| `btop` | Monitor di sistema interattivo |
+| Command | What it does |
+|---------|--------------|
+| `sandbox-info` | Container overview |
+| `speedtest-ookla` | Speed test with the official Ookla client |
+| `speedtest-cli` | Speed test with the open-source client |
+| `mtr 1.1.1.1` | Traceroute with continuous ping, great for finding where packets get lost |
+| `dig example.com` | DNS lookup |
+| `nmap -sn 192.168.1.0/24` | List the live hosts on the subnet |
+| `iperf3 -c <server>` | Measure bandwidth to an iperf3 server |
+| `nload` | Real-time network traffic |
+| `vnstat` | Historical traffic statistics |
+| `btop` | Interactive system monitor |
 
-## 🐧 Note su LXC
+## 🐧 LXC notes
 
-- **Container non privilegiati**: gli strumenti di rete (`ping`, `tcpdump`, `nmap`, `tshark`) lavorano all'interno del namespace di rete del container. Gli strumenti che leggono l'hardware o il kernel dell'host, come `iotop`, `lspci` o alcune opzioni di `ethtool`, possono mostrare dati parziali o restituire errori: è un limite del container, non dello script.
-- **iperf3**: per misurare la banda serve un server iperf3 dall'altra parte del collegamento, avviato con `iperf3 -s`.
-- **Snapshot**: prima di sperimentare, fai uno snapshot del container dall'host con `pct snapshot <CTID> pulito`, così torni indietro in un attimo con `pct rollback <CTID> pulito`.
+- **Unprivileged containers**: the networking tools (`ping`, `tcpdump`, `nmap`, `tshark`) work inside the container's network namespace. Tools that read the host's hardware or kernel, such as `iotop`, `lspci` or some `ethtool` options, may show partial data or return errors: this is a container limitation, not a script issue.
+- **iperf3**: to measure bandwidth you need an iperf3 server at the other end of the link, started with `iperf3 -s`.
+- **Snapshots**: before experimenting, take a snapshot of the container from the host with `pct snapshot <CTID> clean`, so you can go back in a moment with `pct rollback <CTID> clean`.
 
-## 🩺 Risoluzione problemi
+## 🩺 Troubleshooting
 
 <details>
-<summary><b>Compare <code>[WARN] Not available on this release, skipped: ...</code></b></summary>
+<summary><b>You see <code>[WARN] Not available on this release, skipped: ...</code></b></summary>
 
-Alcuni pacchetti non esistono nella tua versione di Debian, oppure hanno cambiato nome. Lo script li salta e completa il resto dell'installazione. Se ti serve un pacchetto equivalente, aggiungilo con `EXTRA_PACKAGES`.
+Some packages don't exist in your Debian release, or have been renamed. The script skips them and completes the rest of the installation. If you need an equivalent package, add it with `EXTRA_PACKAGES`.
 
 </details>
 
 <details>
-<summary><b>Lo script si ferma con <code>[FAIL]</code></b></summary>
+<summary><b>The script stops with <code>[FAIL]</code></b></summary>
 
-Il dettaglio dell'errore è nel log:
+The error details are in the log:
 
 ```bash
 tail -n 50 /var/log/setup-sandbox.log
 ```
 
-La causa più frequente è un problema di rete o di DNS nel container. Verifica con `ping -c 3 deb.debian.org`.
+The most common cause is a network or DNS problem inside the container. Check with `ping -c 3 deb.debian.org`.
 
 </details>
 
 <details>
-<summary><b>Il download di Ookla Speedtest fallisce</b></summary>
+<summary><b>The Ookla Speedtest download fails</b></summary>
 
-Il resto dell'installazione prosegue comunque e `speedtest-cli` resta disponibile. Puoi riprovare più tardi rilanciando lo script con `--skip-upgrade --only bandwidth`.
+The rest of the installation continues anyway, and `speedtest-cli` is still available. You can try again later by re-running the script with `--skip-upgrade --only bandwidth`.
 
 </details>
 
 <details>
-<summary><b>Con <code>curl | bash</code> lo script esce senza installare nulla</b></summary>
+<summary><b>With <code>curl | bash</code> the script exits without installing anything</b></summary>
 
-Senza un terminale collegato lo script non può chiedere conferma, quindi si ferma per sicurezza. Aggiungi `-y`: `curl -fsSL <url> | bash -s -- -y`.
+Without an attached terminal the script cannot ask for confirmation, so it stops as a precaution. Add `-y`: `curl -fsSL <url> | bash -s -- -y`.
 
 </details>
 
-## 📄 Licenza
+## 📄 License
 
-Distribuito con licenza [MIT](LICENSE): usalo, modificalo e condividilo liberamente.
+Released under the [MIT](LICENSE) license: use it, modify it and share it freely.
