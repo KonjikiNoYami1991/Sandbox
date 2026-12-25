@@ -24,9 +24,17 @@ fi
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.6.1"
+SCRIPT_VERSION="1.7.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSIONS=("1.3.0" "1.2.0")   # preferred first, the next one is the fallback
+# SHA-256 of the official archives, "<version>:<architecture>". The archive is
+# installed as root, so a version without a checksum here is never installed.
+declare -A OOKLA_SHA256=(
+  ["1.2.0:x86_64"]="5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7"
+  ["1.2.0:aarch64"]="3953d231da3783e2bf8904b6dd72767c5c6e533e163d3742fd0437affa431bd3"
+  ["1.2.0:armhf"]="e45fcdebbd8a185553535533dd032d6b10bc8c64eee4139b1147b9c09835d08d"
+  ["1.2.0:i386"]="9ff7e18dbae7ee0e03c66108445a2fb6ceea6c86f66482e1392f55881b772fe8"
+)
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
 
 # --------------------------------------------------------------------------
@@ -886,10 +894,15 @@ if [[ $INSTALL_OOKLA -eq 1 ]]; then
     warn "Unsupported architecture $(uname -m), skipped."
   else
     OOKLA_TMP="$(mktemp -d)"
-    # Try the versions in order: if one cannot be downloaded or unpacked
-    # (e.g. withdrawn, or not published for this architecture), use the next
+    # Try the versions in order: if one cannot be downloaded, verified or
+    # unpacked (e.g. withdrawn, or not published for this architecture), use the next
     OOKLA_VERSION=""
     for v in "${OOKLA_VERSIONS[@]}"; do
+      OOKLA_EXPECTED="${OOKLA_SHA256[$v:$OOKLA_ARCH]:-}"
+      if [[ -z "$OOKLA_EXPECTED" ]]; then
+        detail "Version $v: no known checksum for $OOKLA_ARCH, not used."
+        continue
+      fi
       OOKLA_URL="https://install.speedtest.net/app/cli/ookla-speedtest-${v}-linux-${OOKLA_ARCH}.tgz"
       detail "$OOKLA_URL"
       # Only the last version counts as a failed step: before it there is a fallback
@@ -898,7 +911,17 @@ if [[ $INSTALL_OOKLA -eq 1 ]]; then
       rm -f "$OOKLA_TMP/ookla.tgz" "$OOKLA_TMP/speedtest"
       run_step "$OOKLA_FAIL_MODE" "Downloading Ookla Speedtest $v" \
         curl -fSL --retry 3 --connect-timeout 15 --max-time 300 "$OOKLA_URL" -o "$OOKLA_TMP/ookla.tgz"
-      if [[ $LAST_RC -eq 0 ]] && tar -xzf "$OOKLA_TMP/ookla.tgz" -C "$OOKLA_TMP" speedtest >>"$LOG_FILE" 2>&1; then
+      [[ $LAST_RC -eq 0 ]] || continue
+      OOKLA_ACTUAL="$(sha256sum "$OOKLA_TMP/ookla.tgz" | cut -d' ' -f1)"
+      if [[ "$OOKLA_ACTUAL" != "$OOKLA_EXPECTED" ]]; then
+        warn "Ookla Speedtest $v: wrong checksum, the archive is discarded."
+        detail "expected $OOKLA_EXPECTED"
+        detail "found    $OOKLA_ACTUAL"
+        SOFT_FAILS=$((SOFT_FAILS + 1))
+        continue
+      fi
+      detail "Checksum verified (SHA-256)"
+      if tar -xzf "$OOKLA_TMP/ookla.tgz" -C "$OOKLA_TMP" speedtest >>"$LOG_FILE" 2>&1; then
         OOKLA_VERSION="$v"
         break
       fi
@@ -1289,27 +1312,55 @@ Do you accept them?"; then
   return 1
 }
 
+# Reads the CLI's JSON lines and shows one live line per phase
+show_progress() {
+  local kind value pct last=""
+  jq --unbuffered -rR 'fromjson? | select(type == "object")
+      | (.type // "") as $t
+      | if $t == "testStart" then "server\t\(.server.name // "?") - \(.server.location // "?") (id \(.server.id // "?"))\t-"
+        elif $t == "ping" then "Ping\t\((.ping.latency // 0) * 100 | round / 100) ms\t\((.ping.progress // 0) * 100 | floor)"
+        elif $t == "download" or $t == "upload" then
+          "\(if $t == "download" then "Download" else "Upload" end)\t\((.[$t].bandwidth // 0) * 8 / 10000 | round / 100) Mbps\t\((.[$t].progress // 0) * 100 | floor)"
+        else empty end' 2>/dev/null |
+  { while IFS=$'\t' read -r kind value pct; do
+      if [ "$kind" = server ]; then echo "Server:    $value"; continue; fi
+      [ -n "$last" ] && [ "$last" != "$kind" ] && echo
+      last="$kind"
+      printf '\r\033[K%-10s %-16s %3s%%' "$kind:" "$value" "$pct"
+    done
+    [ -n "$last" ] && echo; }
+  return 0
+}
+
 # run_test [server-id] [provider] [city]
 run_test() {
-  local id="${1:-}" provider="${2:-automatic}" city="${3:-}" args=() out="$TMP/result.txt"
+  local id="${1:-}" provider="${2:-automatic}" city="${3:-}" args=() out="$TMP/result.jsonl" err="$TMP/errors.txt"
   ensure_license || return
   [ -x "$OOKLA" ] || command -v "$OOKLA" >/dev/null 2>&1 || { ui_msg "speedtest-ookla is not installed. Run setup-sandbox.sh again."; return; }
-  args=(--accept-license --accept-gdpr)
+  # jsonl: one JSON object per line, progress events first and the result last
+  args=(--accept-license --accept-gdpr --format=jsonl --progress=yes)
   [ -n "$id" ] && args+=(-s "$id")
   clear 2>/dev/null || true
   echo "=== Speedtest by Ookla - $provider${city:+ ($city)}${id:+ - server $id} ==="
   echo
-  "$OOKLA" "${args[@]}" 2>&1 | tee "$out"
+  echo "Connecting..."
+  "$OOKLA" "${args[@]}" 2>"$err" | tee "$out" | show_progress
   local rc=${PIPESTATUS[0]}
 
-  # Summary from the human-readable output (last value of each line)
-  local clean="$TMP/clean.txt" ping down up loss url
-  tr '\r' '\n' <"$out" >"$clean"
-  ping="$(awk '/Idle Latency:/ {v = $3 " " $4} END {print v}' "$clean")"
-  down="$(awk '/^ *Download:/ {v = $2 " " $3} END {print v}' "$clean")"
-  up="$(awk '/^ *Upload:/ {v = $2 " " $3} END {print v}' "$clean")"
-  loss="$(awk '/Packet Loss:/ {v = $3} END {print v}' "$clean")"
-  url="$(awk '/Result URL:/ {v = $3} END {print v}' "$clean")"
+  # Summary from the "result" line; speeds are in bytes per second
+  local ping="" down="" up="" loss="" url="" srv_id="" srv_name="" srv_city=""
+  { read -r ping; read -r down; read -r up; read -r loss; read -r url
+    read -r srv_id; read -r srv_name; read -r srv_city; } < <(jq -rR '
+      def r2: . * 100 | round / 100 | tostring;
+      def mbps: if type == "number" then (. * 8 / 1000000 | r2) + " Mbps" else "" end;
+      fromjson? | select(type == "object" and .type == "result")
+      | (if .ping.latency then (.ping.latency | r2) + " ms" else "" end),
+        (.download.bandwidth | mbps), (.upload.bandwidth | mbps),
+        (if .packetLoss == null then "" else (.packetLoss | r2) + "%" end),
+        (.result.url // ""), (.server.id // "" | tostring),
+        (.server.name // ""), (.server.location // "")' "$out" 2>/dev/null)
+  # Automatic choice: show and save the server that was actually used
+  if [ -z "$id" ] && [ -n "$srv_name" ]; then id="$srv_id"; provider="$srv_name"; city="$srv_city"; fi
 
   echo
   if [ "$rc" -eq 0 ] && [ -n "$down" ]; then
@@ -1322,6 +1373,10 @@ run_test() {
       "$ping" "$down" "$up" "${loss:-}" "${url:-}" >>"$HISTORY"
     echo "Saved to the history ($HISTORY)."
   else
+    # Error messages: plain text, or JSON lines of type "log"
+    cat "$err" "$out" 2>/dev/null | jq -rR '. as $l | (try fromjson catch $l)
+      | if type == "object" then (select(.type == "log") | .message // empty) else tostring end' 2>/dev/null |
+      grep -v '^[[:space:]]*$' | tail -n 3
     echo "The test did not complete (exit code $rc). Try another server."
   fi
   pause

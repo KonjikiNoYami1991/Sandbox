@@ -12,6 +12,7 @@
 ![VM](https://img.shields.io/badge/VM-qualsiasi%20hypervisor-informational)
 ![LXC](https://img.shields.io/badge/LXC-Proxmox%20%7C%20LXD%20%7C%20Incus-E57000?logo=linuxcontainers&logoColor=white)
 ![Bash](https://img.shields.io/badge/Bash-script-4EAA25?logo=gnubash&logoColor=white)
+[![Tests](https://github.com/KonjikiNoYami1991/Sandbox/actions/workflows/tests.yml/badge.svg)](https://github.com/KonjikiNoYami1991/Sandbox/actions/workflows/tests.yml)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
 
 🇬🇧 [English](README.md) · 🇮🇹 **Italiano**
@@ -49,6 +50,7 @@ La macchina o il container li crei tu, come preferisci: lo script pensa solo a q
 - 🌍 **Gira ovunque**: VM, container LXC, WSL, Docker o macchina fisica, su Debian, Ubuntu, Fedora, Arch Linux e Alpine Linux; distribuzione e ambiente vengono riconosciuti in automatico.
 - 🧩 **Modulare**: i pacchetti sono divisi in gruppi; installi solo quelli che ti servono.
 - 🛡️ **Tollerante**: se un pacchetto non esiste nella tua distribuzione o versione, viene saltato con un avviso e l'installazione prosegue.
+- 🔏 **Download verificato**: l'archivio di Ookla viene installato solo se il suo checksum SHA-256 corrisponde a quello scritto nello script.
 - 🔁 **Rilanciabile**: puoi eseguirlo più volte senza effetti collaterali, ad esempio per aggiungere un gruppo in un secondo momento.
 - 🪶 **Leggero**: niente Docker, niente servizi esposti in rete, installazione con `--no-install-recommends`.
 - 👀 **Mostra sempre cosa sta facendo**: riga di avanzamento live con spinner, percentuale, tempo trascorso e pacchetto in lavorazione; `-v` per l'output completo del gestore di pacchetti.
