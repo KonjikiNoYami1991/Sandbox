@@ -30,6 +30,10 @@ OOKLA_VERSIONS=("1.3.0" "1.2.0")   # preferred first, the next one is the fallba
 # SHA-256 of the official archives, "<version>:<architecture>". The archive is
 # installed as root, so a version without a checksum here is never installed.
 declare -A OOKLA_SHA256=(
+  ["1.3.0:x86_64"]="e0ab79b62393c1d8950ac35cbf49385544b7bc515b6d2c354475dbccca055a7d"
+  ["1.3.0:aarch64"]="ef97c6f3c3717744e71ea986452599251c2f66105b84186fe7a364ebcb2279a6"
+  ["1.3.0:armhf"]="bc184230c0597b5c6c29c92d8087f517064697ee002d529143d6a65ed6fb373c"
+  ["1.3.0:i386"]="97356b34b36f81a0bb943c199c138dc58f7b030dc7c5d0251ef7ef44c1e4b1a7"
   ["1.2.0:x86_64"]="5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7"
   ["1.2.0:aarch64"]="3953d231da3783e2bf8904b6dd72767c5c6e533e163d3742fd0437affa431bd3"
   ["1.2.0:armhf"]="e45fcdebbd8a185553535533dd032d6b10bc8c64eee4139b1147b9c09835d08d"
@@ -84,6 +88,10 @@ set_groups() {
     ) ;;
   esac
 }
+# Packages renamed in newer releases: used when the usual name is not available
+# (p7zip-full is gone from Ubuntu 26.04; on Debian 12 and Ubuntu 22.04 it is
+# still needed, because there '7zip' has no '7z' command)
+declare -A RENAMED_PKGS=([p7zip-full]=7zip)
 GROUP_ORDER=(base network bandwidth web system tools dev)
 
 # --------------------------------------------------------------------------
@@ -834,6 +842,7 @@ check_group() {
   local found=0 total=0 p
   for p in "$@"; do
     total=$((total + 1))
+    if ! pkg_available "$p" && [[ -n "${RENAMED_PKGS[$p]:-}" ]]; then p="${RENAMED_PKGS[$p]}"; fi
     if pkg_available "$p"; then TO_INSTALL+=("$p"); found=$((found + 1)); else SKIPPED+=("$p"); fi
   done
   if (( found == total )); then
@@ -851,7 +860,7 @@ for g in "${SELECTED[@]}"; do
 done
 # shellcheck disable=SC2206
 ALL_PKGS+=(${EXTRA_PACKAGES:-})
-load_available "${ALL_PKGS[@]}"
+load_available "${ALL_PKGS[@]}" "${RENAMED_PKGS[@]}"
 for g in "${SELECTED[@]}"; do
   # shellcheck disable=SC2086
   check_group "$g" ${GROUPS_PKGS[$g]}

@@ -15,10 +15,11 @@ check "no package was skipped"       absent "Not available on this release"
 check "no step failed"               grep -qF "Sandbox ready!" "$OUT"
 check "Ookla checksum verified"      grep -qF "Checksum verified" "$OUT"
 check "speedtest-ookla runs"         speedtest-ookla --version
+check "speedtest-ookla has jsonl"    sh -c "speedtest-ookla --help 2>&1 | grep -qw jsonl"
 check "sandbox-info runs"            sandbox-info
 check "speedtest-menu lists cities"  speedtest-menu --list-cities
 check "city command exists"          test -x /usr/local/bin/speedtest-milan
-for cmd in curl jq nmap mtr dig iperf3 tcpdump tshark btop git python3; do
+for cmd in curl jq nmap mtr dig iperf3 tcpdump tshark btop git python3 7z; do
   check "$cmd is installed" command -v "$cmd"
 done
 speedtest-ookla --version 2>/dev/null | head -n 1 || true
