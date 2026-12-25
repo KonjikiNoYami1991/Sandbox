@@ -10,7 +10,7 @@
 #   Debian 12/13, Ubuntu 22.04/24.04/26.04  (apt)
 #   Fedora 44/45                            (dnf)
 #   Arch Linux                              (pacman)
-#   Alpine Linux 3.24                       (apk; install bash first)
+#   Alpine Linux 3.24/3.25                  (apk; install bash first)
 # Their derivatives usually work too, with a warning. Run as root.
 # Run with --help for the available options.
 #
@@ -24,9 +24,9 @@ fi
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.6.0"
+SCRIPT_VERSION="1.6.1"
 LOG_FILE="/var/log/setup-sandbox.log"
-OOKLA_VERSION="1.2.0"
+OOKLA_VERSIONS=("1.3.0" "1.2.0")   # preferred first, the next one is the fallback
 HEARTBEAT_SECONDS=15   # status interval when no terminal is attached
 
 # --------------------------------------------------------------------------
@@ -499,8 +499,8 @@ fi
 
 [[ $EUID -eq 0 ]] || die "Run this script as root (e.g. with: sudo bash setup-sandbox.sh)."
 case "${ID:-}:${VERSION_ID:-}" in
-  debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04|fedora:44|fedora:45|arch:*|alpine:3.24|alpine:3.24.*) ;;
-  *) warn "Supported: Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 44/45, Arch Linux, Alpine 3.24 (found: ${PRETTY_NAME:-unknown}). Continuing anyway." ;;
+  debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04|fedora:44|fedora:45|arch:*|alpine:3.24|alpine:3.24.*|alpine:3.25|alpine:3.25.*) ;;
+  *) warn "Supported: Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 44/45, Arch Linux, Alpine 3.24/3.25 (found: ${PRETTY_NAME:-unknown}). Continuing anyway." ;;
 esac
 if [[ "$PM" == dnf && "${ID:-}" != fedora ]]; then
   warn "On RHEL-like systems many tools are only in EPEL: enable it first (e.g. dnf install epel-release)."
@@ -886,11 +886,24 @@ if [[ $INSTALL_OOKLA -eq 1 ]]; then
     warn "Unsupported architecture $(uname -m), skipped."
   else
     OOKLA_TMP="$(mktemp -d)"
-    OOKLA_URL="https://install.speedtest.net/app/cli/ookla-speedtest-${OOKLA_VERSION}-linux-${OOKLA_ARCH}.tgz"
-    detail "$OOKLA_URL"
-    run_step --soft "Downloading Ookla Speedtest" \
-      curl -fSL --retry 3 --connect-timeout 15 --max-time 300 "$OOKLA_URL" -o "$OOKLA_TMP/ookla.tgz"
-    if [[ -s "$OOKLA_TMP/ookla.tgz" ]] && tar -xzf "$OOKLA_TMP/ookla.tgz" -C "$OOKLA_TMP" speedtest >>"$LOG_FILE" 2>&1; then
+    # Try the versions in order: if one cannot be downloaded or unpacked
+    # (e.g. withdrawn, or not published for this architecture), use the next
+    OOKLA_VERSION=""
+    for v in "${OOKLA_VERSIONS[@]}"; do
+      OOKLA_URL="https://install.speedtest.net/app/cli/ookla-speedtest-${v}-linux-${OOKLA_ARCH}.tgz"
+      detail "$OOKLA_URL"
+      # Only the last version counts as a failed step: before it there is a fallback
+      OOKLA_FAIL_MODE="--quiet-fail"
+      if [[ "$v" == "${OOKLA_VERSIONS[-1]}" ]]; then OOKLA_FAIL_MODE="--soft"; fi
+      rm -f "$OOKLA_TMP/ookla.tgz" "$OOKLA_TMP/speedtest"
+      run_step "$OOKLA_FAIL_MODE" "Downloading Ookla Speedtest $v" \
+        curl -fSL --retry 3 --connect-timeout 15 --max-time 300 "$OOKLA_URL" -o "$OOKLA_TMP/ookla.tgz"
+      if [[ $LAST_RC -eq 0 ]] && tar -xzf "$OOKLA_TMP/ookla.tgz" -C "$OOKLA_TMP" speedtest >>"$LOG_FILE" 2>&1; then
+        OOKLA_VERSION="$v"
+        break
+      fi
+    done
+    if [[ -n "$OOKLA_VERSION" ]]; then
       # The binary goes in its own folder; 'speedtest-ookla' is a small wrapper
       # that sets HOME when it is missing (e.g. in a shell opened with
       # 'pct enter', 'lxc-attach' or a bare 'docker exec'): without HOME,

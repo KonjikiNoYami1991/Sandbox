@@ -8,7 +8,7 @@
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?logo=ubuntu&logoColor=white)
 ![Fedora](https://img.shields.io/badge/Fedora-44%20%7C%2045-51A2DA?logo=fedora&logoColor=white)
 ![Arch Linux](https://img.shields.io/badge/Arch%20Linux-rolling-1793D1?logo=archlinux&logoColor=white)
-![Alpine Linux](https://img.shields.io/badge/Alpine-3.24-0D597F?logo=alpinelinux&logoColor=white)
+![Alpine Linux](https://img.shields.io/badge/Alpine-3.24%20%7C%203.25-0D597F?logo=alpinelinux&logoColor=white)
 ![VM](https://img.shields.io/badge/VM-any%20hypervisor-informational)
 ![LXC](https://img.shields.io/badge/LXC-Proxmox%20%7C%20LXD%20%7C%20Incus-E57000?logo=linuxcontainers&logoColor=white)
 ![Bash](https://img.shields.io/badge/Bash-script-4EAA25?logo=gnubash&logoColor=white)
@@ -60,7 +60,7 @@ You create the machine or container however you like: the script only takes care
 
 | Requirement | Details |
 |-------------|---------|
-| System | Debian 12/13 · Ubuntu 22.04/24.04/26.04 LTS · Fedora 44/45 · Arch Linux · Alpine Linux 3.24. Derivatives (e.g. Linux Mint, Pop!_OS, Raspberry Pi OS, Rocky/AlmaLinux, Manjaro, EndeavourOS) usually work, with a warning |
+| System | Debian 12/13 · Ubuntu 22.04/24.04/26.04 LTS · Fedora 44/45 · Arch Linux · Alpine Linux 3.24/3.25. Derivatives (e.g. Linux Mint, Pop!_OS, Raspberry Pi OS, Rocky/AlmaLinux, Manjaro, EndeavourOS) usually work, with a warning |
 | Environment | Any: virtual machine (any hypervisor or cloud), LXC/LXD/Incus container (privileged or unprivileged), WSL 2, Docker/Podman container, physical machine |
 | User | `root` (or `sudo`) |
 | Network | Internet access to download packages |
