@@ -1,0 +1,61 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: ShellCheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash -n setup-sandbox.sh
+      - run: shellcheck setup-sandbox.sh tests/*.sh
+
+  menu:
+    name: speedtest-menu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/speedtest-menu.sh
+
+  checksums:
+    name: Ookla checksums
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/ookla-checksums.sh
+
+  install:
+    name: Install on ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:12
+          - debian:13
+          - ubuntu:22.04
+          - ubuntu:24.04
+          - ubuntu:26.04
+          - fedora:44
+          - fedora:45
+          - archlinux:latest
+          - alpine:3.24
+          - alpine:3.25
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/install.sh "${{ matrix.image }}"

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Run by tests/install.sh inside the container.
+set -euo pipefail
+OUT=/tmp/setup-output.txt
+bash /src/setup-sandbox.sh -y --keep-timezone 2>&1 | tee "$OUT"
+
+echo; echo "=== Checks"
+FAILED=0
+check() { if "${@:2}" >/dev/null 2>&1; then echo "ok    $1"; else echo "FAIL  $1"; FAILED=1; fi; }
+# shellcheck disable=SC2317  # called through check
+absent() { ! grep -qF -- "$1" "$OUT"; }
+
+check "release is supported"         absent "Supported: Debian"
+check "no package was skipped"       absent "Not available on this release"
+check "no step failed"               grep -qF "Sandbox ready!" "$OUT"
+check "Ookla checksum verified"      grep -qF "Checksum verified" "$OUT"
+check "speedtest-ookla runs"         speedtest-ookla --version
+check "sandbox-info runs"            sandbox-info
+check "speedtest-menu lists cities"  speedtest-menu --list-cities
+check "city command exists"          test -x /usr/local/bin/speedtest-milan
+for cmd in curl jq nmap mtr dig iperf3 tcpdump tshark btop git python3; do
+  check "$cmd is installed" command -v "$cmd"
+done
+speedtest-ookla --version 2>/dev/null | head -n 1 || true
+exit "$FAILED"
