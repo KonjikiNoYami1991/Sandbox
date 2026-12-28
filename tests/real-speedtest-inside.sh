@@ -40,5 +40,5 @@ while IFS='|' read -r city provider id; do
     echo "MISSING  $id  $city - $provider"; MISSING=$((MISSING + 1))
   fi
   sleep 1
-done < <(awk -F' *[|] *' '$(NF-1) ~ /^`[0-9]+`$/ { id = $(NF-1); gsub(/`/, "", id); p = $(NF-2); sub(/ ✓$/, "", p); print $(NF-3) "|" p "|" id }' /src/docs/TOOLS.md | sort -u)
+done < <(awk -F' *[|] *' 'NF >= 5 && $(NF-1) ~ /^`[0-9]+`$/ { id = $(NF-1); gsub(/`/, "", id); p = $(NF-2); sub(/ ✓$/, "", p); print $(NF-3) "|" p "|" id }' /src/docs/TOOLS.md | sort -u)
 echo "$MISSING reference server(s) not found"
