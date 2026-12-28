@@ -19,6 +19,26 @@ OUTPUT="$(printf '1\n\n0\n' | TERM=dumb SPEEDTEST_MENU_UI=plain speedtest-menu 2
 echo "$OUTPUT"
 echo; echo "=== History"
 cat "$DATA/history.csv"
+# The same server once more with the plain client, to compare the speeds by eye
+LAST_ID="$(tail -n 1 "$DATA/history.csv" | cut -d'"' -f4)"
+echo; echo "=== Same server, plain output of the client"
+speedtest-ookla -s "$LAST_ID" -p no || true
+
 # One result line with server, ping, download and upload filled in
 tail -n 1 "$DATA/history.csv" | grep -qE '^"[^"]+","[0-9]+","[^"]+","[^"]*","[0-9.]+ ms","[0-9.]+ Mbps","[0-9.]+ Mbps",'
 echo "ok    real result parsed and saved"
+
+# Reference servers of the tools guide: is each ID still in Ookla's public
+# server search for its city? (rows ending with a server ID in backticks)
+echo; echo "=== Reference servers of the tools guide"
+MISSING=0
+while IFS='|' read -r city provider id; do
+  search="$(sed 's/ (.*//; s/ã/a/g' <<<"$city")"
+  if speedtest-find --json -n 100 "$search" 2>/dev/null | jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null; then
+    echo "ok       $id  $city - $provider"
+  else
+    echo "MISSING  $id  $city - $provider"; MISSING=$((MISSING + 1))
+  fi
+  sleep 1
+done < <(awk -F' *[|] *' '$(NF-1) ~ /^`[0-9]+`$/ { id = $(NF-1); gsub(/`/, "", id); p = $(NF-2); sub(/ ✓$/, "", p); print $(NF-3) "|" p "|" id }' /src/docs/TOOLS.md | sort -u)
+echo "$MISSING reference server(s) not found"

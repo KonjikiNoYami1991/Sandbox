@@ -28,6 +28,7 @@ done
 echo; echo "=== Commands of the tools guide"
 # shellcheck disable=SC1091
 . /etc/os-release
+# shellcheck disable=SC2013,SC2016  # one command name per word; the backticks are literal
 for cmd in $(grep -oE '^\| `[^`]+`' /src/docs/TOOLS.md | sed 's/^| `//; s/`$//' | awk '{print $1}' | sort -u); do
   case "$ID:$cmd" in
     alpine:hping3|arch:sipcalc) echo "skip  $cmd (not packaged for $ID)"; continue ;;
