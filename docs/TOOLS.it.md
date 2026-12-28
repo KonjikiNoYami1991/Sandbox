@@ -166,7 +166,7 @@ Il client open source in Python, dai repository della distribuzione. È disponib
 
 ```text
 ID      PROVIDER                       LOCATION                 COUNTRY            HOST
-37567   Netprotect                     Frankfurt                Germany            ...
+10010   fdcservers.net                 Frankfurt                Germany            ...
 ```
 
 Poi fai il test sul server che preferisci con `speedtest-ookla -s <ID>`.
@@ -186,49 +186,36 @@ speedtest-ookla -L
 speedtest-find Milan
 ```
 
-**Italia (esempi).** Gli ID qui sotto vengono da test pubblicati dagli utenti sul forum FibraClick, non da un elenco ufficiale di Ookla. Alcuni potrebbero non essere raggiungibili da tutte le reti. Quelli segnati con ✓ sono stati confermati con `speedtest-find Milan` il 2 dicembre 2026.
+**Italia (esempi).** Gli ID qui sotto vengono da test pubblicati dagli utenti sul forum FibraClick, non da un elenco ufficiale di Ookla. Alcuni potrebbero non essere raggiungibili da tutte le reti. Quelli segnati con ✓ sono stati trovati nella ricerca pubblica dei server di Ookla per la loro città il 28 dicembre 2026; i server che non c'erano più sono stati tolti.
 
 | Città | Provider | ID |
 |-------|----------|----|
 | Milano | TIM ✓ | `3667` |
 | Milano | Fastweb ✓ | `7839` |
 | Milano | Vodafone ✓ | `4302` |
-| Milano | Wind Tre | `27363` |
-| Milano | CWNET (CPN) | `1434` |
+| Milano | Wind Tre ✓ | `27363` |
 | Milano | Iliad ✓ | `65035` |
-| Milano | Sky Wifi | `50954` |
-| Milano | PVDataNet | `42070` |
-| Roma | Wind Tre | `29317` |
-| Roma | Vodafone | `11842` |
-| Roma | Iliad | `65036` |
-| Francoforte (DE) | Netprotect | `37567` |
+| Roma | Vodafone ✓ | `11842` |
+| Roma | Iliad ✓ | `65036` |
 
-**Paesi principali (esempi).** Raccolti da elenchi della community, post nei forum e pagine dei provider: alcuni hanno qualche anno. Verificali con `speedtest-find <città>` prima di farci affidamento.
+**Paesi principali (esempi).** Raccolti da elenchi della community, post nei forum e pagine dei provider: alcuni hanno qualche anno. Quelli segnati con ✓ sono stati trovati nella ricerca pubblica dei server di Ookla il 28 dicembre 2026, e quelli non più presenti sono stati tolti (Vivo non è verificabile, perché San Paolo ha più server di quanti ne restituisca una ricerca). Verificali con `speedtest-find <città>` prima di farci affidamento.
 
 | Paese | Città | Provider | ID |
 |-------|-------|----------|----|
-| 🇩🇪 Germania | Francoforte | Netprotect | `37567` |
-| 🇩🇪 Germania | Francoforte | SYNLINQ | `32298` |
-| 🇩🇪 Germania | Francoforte | fdcservers.net | `10010` |
-| 🇳🇱 Paesi Bassi | Amsterdam | Netprotect | `37566` |
-| 🇳🇱 Paesi Bassi | Amsterdam | Serverius | `20005` |
-| 🇳🇱 Paesi Bassi | Amsterdam | fdcservers.net | `9913` |
-| 🇫🇷 Francia | Parigi | Netprotect | `37599` |
-| 🇫🇷 Francia | Parigi | fdcservers.net | `6027` |
-| 🇬🇧 Regno Unito | Londra | Coreix | `8066` |
-| 🇬🇧 Regno Unito | Londra | Structured Communications | `11445` |
-| 🇪🇸 Spagna | Madrid | Comvive | `8109` |
-| 🇪🇸 Spagna | Madrid | Digimobil | `17773` |
-| 🇺🇸 Stati Uniti | New York | Speedtest.net | `10390` |
-| 🇨🇦 Canada | Toronto | Nexicom | `826` |
-| 🇧🇷 Brasile | San Paolo | Claro | `18103` |
+| 🇩🇪 Germania | Francoforte | fdcservers.net ✓ | `10010` |
+| 🇳🇱 Paesi Bassi | Amsterdam | fdcservers.net ✓ | `9913` |
+| 🇫🇷 Francia | Parigi | fdcservers.net ✓ | `6027` |
+| 🇬🇧 Regno Unito | Londra | Coreix ✓ | `8066` |
+| 🇬🇧 Regno Unito | Londra | Structured Communications ✓ | `11445` |
+| 🇨🇦 Canada | Toronto | Nexicom ✓ | `826` |
+| 🇧🇷 Brasile | San Paolo | Claro ✓ | `18103` |
 | 🇧🇷 Brasile | San Paolo | Vivo | `6696` |
-| 🇧🇷 Brasile | San Paolo | ASAP Global Telecom | `7690` |
-| 🇯🇵 Giappone | Tokyo | IPA CyberLab 400G | `48463` |
-| 🇸🇬 Singapore | Singapore | Singtel | `13623` |
-| 🇸🇬 Singapore | Singapore | ViewQwest | `2054` |
-| 🇮🇳 India | Mumbai | Airtel | `19081` |
-| 🇦🇺 Australia | Sydney | Optus | `1267` |
+| 🇧🇷 Brasile | San Paolo | ASAP Global Telecom ✓ | `7690` |
+| 🇯🇵 Giappone | Tokyo | IPA CyberLab 400G ✓ | `48463` |
+| 🇸🇬 Singapore | Singapore | Singtel ✓ | `13623` |
+| 🇸🇬 Singapore | Singapore | ViewQwest ✓ | `2054` |
+| 🇮🇳 India | Mumbai | Airtel ✓ | `19081` |
+| 🇦🇺 Australia | Sydney | Optus ✓ | `1267` |
 
 Per qualsiasi altro paese o città, `speedtest-find` ti dà l'elenco aggiornato.
 

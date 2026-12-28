@@ -1213,16 +1213,16 @@ CITIES_ITALY=(
   "Catania|Catania|Italy" "Cagliari|Cagliari|Italy"
 )
 CITIES_EUROPE=(
-  "Frankfurt|Frankfurt|Germany" "Munich|Munich,Muenchen|Germany" "Berlin|Berlin|Germany"
+  "Frankfurt|Frankfurt|Germany" "Munich|Munich,München|Germany" "Berlin|Berlin|Germany"
   "Amsterdam|Amsterdam|Netherlands" "Paris|Paris|France" "London|London|United Kingdom"
-  "Madrid|Madrid|Spain" "Barcelona|Barcelona|Spain" "Zurich|Zurich|Switzerland"
+  "Madrid|Madrid|Spain" "Barcelona|Barcelona|Spain" "Zurich|Zurich,Zürich|Switzerland"
   "Vienna|Vienna,Wien|Austria" "Brussels|Brussels,Bruxelles|Belgium" "Warsaw|Warsaw,Warszawa|Poland"
   "Prague|Prague,Praha|" "Stockholm|Stockholm|Sweden" "Lisbon|Lisbon,Lisboa|Portugal"
 )
 CITIES_AMERICAS=(
   "New York|New York|United States" "Los Angeles|Los Angeles|United States"
   "Chicago|Chicago|United States" "Miami|Miami|United States" "Toronto|Toronto|Canada"
-  "Sao Paulo|Sao Paulo|Brazil" "Mexico City|Mexico City|Mexico"
+  "Sao Paulo|Sao Paulo,São Paulo|Brazil" "Mexico City|Mexico City|Mexico"
 )
 CITIES_ASIA=(
   "Tokyo|Tokyo|Japan" "Singapore|Singapore|Singapore" "Hong Kong|Hong Kong|"

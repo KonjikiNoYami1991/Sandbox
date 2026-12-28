@@ -166,7 +166,7 @@ The open-source Python client, from the distribution repositories. It is also av
 
 ```text
 ID      PROVIDER                       LOCATION                 COUNTRY            HOST
-37567   Netprotect                     Frankfurt                Germany            ...
+10010   fdcservers.net                 Frankfurt                Germany            ...
 ```
 
 Then test against the server you want with `speedtest-ookla -s <ID>`.
@@ -186,49 +186,36 @@ speedtest-ookla -L
 speedtest-find Milan
 ```
 
-**Italy (examples).** The IDs below come from tests published by users on the Italian forum FibraClick, not from an official Ookla list. Some may not be reachable from every network. The ones marked ✓ were confirmed with `speedtest-find Milan` on 2 December 2026.
+**Italy (examples).** The IDs below come from tests published by users on the Italian forum FibraClick, not from an official Ookla list. Some may not be reachable from every network. The ones marked ✓ were found in Ookla's public server search for their city on 28 December 2026; servers that were no longer there have been removed.
 
 | City | Provider | ID |
 |------|----------|----|
 | Milan | TIM ✓ | `3667` |
 | Milan | Fastweb ✓ | `7839` |
 | Milan | Vodafone ✓ | `4302` |
-| Milan | Wind Tre | `27363` |
-| Milan | CWNET (CPN) | `1434` |
+| Milan | Wind Tre ✓ | `27363` |
 | Milan | Iliad ✓ | `65035` |
-| Milan | Sky Wifi | `50954` |
-| Milan | PVDataNet | `42070` |
-| Rome | Wind Tre | `29317` |
-| Rome | Vodafone | `11842` |
-| Rome | Iliad | `65036` |
-| Frankfurt (DE) | Netprotect | `37567` |
+| Rome | Vodafone ✓ | `11842` |
+| Rome | Iliad ✓ | `65036` |
 
-**Main countries (examples).** Collected from community lists, forum posts and provider pages: some are a few years old. Check them with `speedtest-find <city>` before relying on them.
+**Main countries (examples).** Collected from community lists, forum posts and provider pages: some are a few years old. The ones marked ✓ were found in Ookla's public server search on 28 December 2026, and those no longer listed have been removed (Vivo could not be checked, because São Paulo has more servers than one search returns). Check them with `speedtest-find <city>` before relying on them.
 
 | Country | City | Provider | ID |
 |---------|------|----------|----|
-| 🇩🇪 Germany | Frankfurt | Netprotect | `37567` |
-| 🇩🇪 Germany | Frankfurt | SYNLINQ | `32298` |
-| 🇩🇪 Germany | Frankfurt | fdcservers.net | `10010` |
-| 🇳🇱 Netherlands | Amsterdam | Netprotect | `37566` |
-| 🇳🇱 Netherlands | Amsterdam | Serverius | `20005` |
-| 🇳🇱 Netherlands | Amsterdam | fdcservers.net | `9913` |
-| 🇫🇷 France | Paris | Netprotect | `37599` |
-| 🇫🇷 France | Paris | fdcservers.net | `6027` |
-| 🇬🇧 United Kingdom | London | Coreix | `8066` |
-| 🇬🇧 United Kingdom | London | Structured Communications | `11445` |
-| 🇪🇸 Spain | Madrid | Comvive | `8109` |
-| 🇪🇸 Spain | Madrid | Digimobil | `17773` |
-| 🇺🇸 United States | New York | Speedtest.net | `10390` |
-| 🇨🇦 Canada | Toronto | Nexicom | `826` |
-| 🇧🇷 Brazil | São Paulo | Claro | `18103` |
+| 🇩🇪 Germany | Frankfurt | fdcservers.net ✓ | `10010` |
+| 🇳🇱 Netherlands | Amsterdam | fdcservers.net ✓ | `9913` |
+| 🇫🇷 France | Paris | fdcservers.net ✓ | `6027` |
+| 🇬🇧 United Kingdom | London | Coreix ✓ | `8066` |
+| 🇬🇧 United Kingdom | London | Structured Communications ✓ | `11445` |
+| 🇨🇦 Canada | Toronto | Nexicom ✓ | `826` |
+| 🇧🇷 Brazil | São Paulo | Claro ✓ | `18103` |
 | 🇧🇷 Brazil | São Paulo | Vivo | `6696` |
-| 🇧🇷 Brazil | São Paulo | ASAP Global Telecom | `7690` |
-| 🇯🇵 Japan | Tokyo | IPA CyberLab 400G | `48463` |
-| 🇸🇬 Singapore | Singapore | Singtel | `13623` |
-| 🇸🇬 Singapore | Singapore | ViewQwest | `2054` |
-| 🇮🇳 India | Mumbai | Airtel | `19081` |
-| 🇦🇺 Australia | Sydney | Optus | `1267` |
+| 🇧🇷 Brazil | São Paulo | ASAP Global Telecom ✓ | `7690` |
+| 🇯🇵 Japan | Tokyo | IPA CyberLab 400G ✓ | `48463` |
+| 🇸🇬 Singapore | Singapore | Singtel ✓ | `13623` |
+| 🇸🇬 Singapore | Singapore | ViewQwest ✓ | `2054` |
+| 🇮🇳 India | Mumbai | Airtel ✓ | `19081` |
+| 🇦🇺 Australia | Sydney | Optus ✓ | `1267` |
 
 For any other country or city, `speedtest-find` gives you the current list.
 
