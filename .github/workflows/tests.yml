@@ -15,7 +15,7 @@ concurrency:
 jobs:
   lint:
     name: ShellCheck
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -24,7 +24,7 @@ jobs:
 
   menu:
     name: speedtest-menu
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -32,15 +32,26 @@ jobs:
 
   checksums:
     name: Ookla checksums
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - run: tests/ookla-checksums.sh
 
+  real-test:
+    # A real speed test through speedtest-menu. It depends on Ookla's servers
+    # and on the network of the runner, so a failure here does not fail the run.
+    name: Real speed test (informational)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run --rm -v "$PWD:/src:ro" ubuntu:26.04 bash /src/tests/real-speedtest-inside.sh
+
   install:
     name: Install on ${{ matrix.image }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     strategy:
       fail-fast: false

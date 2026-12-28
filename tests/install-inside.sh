@@ -22,5 +22,18 @@ check "city command exists"          test -x /usr/local/bin/speedtest-milan
 for cmd in curl jq nmap mtr dig iperf3 tcpdump tshark btop git python3 7z; do
   check "$cmd is installed" command -v "$cmd"
 done
+
+# Every command shown in the tools guide must exist, except the few that the
+# guide itself says are missing on some systems
+echo; echo "=== Commands of the tools guide"
+# shellcheck disable=SC1091
+. /etc/os-release
+for cmd in $(grep -oE '^\| `[^`]+`' /src/docs/TOOLS.md | sed 's/^| `//; s/`$//' | awk '{print $1}' | sort -u); do
+  case "$ID:$cmd" in
+    alpine:hping3|arch:sipcalc) echo "skip  $cmd (not packaged for $ID)"; continue ;;
+    *:journalctl) [[ -d /run/systemd/system ]] || { echo "skip  $cmd (no systemd in this container)"; continue; } ;;
+  esac
+  check "$cmd exists" command -v "$cmd"
+done
 speedtest-ookla --version 2>/dev/null | head -n 1 || true
 exit "$FAILED"
