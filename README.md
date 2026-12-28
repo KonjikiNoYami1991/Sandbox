@@ -246,7 +246,7 @@ The `?nocache=...` part avoids getting a copy cached by GitHub for up to 5 minut
 | `tools` | Editors, terminal and archives | vim, nano, tmux, screen, git, jq, rsync, zip, unzip, p7zip-full, xz-utils, zstd |
 | `dev` | Scripting and compiling | python3, python3-pip, python3-venv, build-essential |
 
-The names above are Debian's and Ubuntu's. On **Fedora**, **Arch Linux** and **Alpine Linux** the script installs the same tools under their own names (e.g. `bind-utils`, `bind` or `bind-tools` for `dig`; `wireshark-cli` instead of `tshark`): run `./setup-sandbox.sh --list` on the system to see them. All names have been checked against the official repositories (Fedora 45, Arch core/extra, Alpine 3.24 main/community). A few tools don't exist everywhere: `sipcalc` is not in the Arch repositories, `hping3` is not in Alpine's; `ipcalc` and `nmap` cover most of the same needs.
+The names above are Debian's and Ubuntu's. On **Fedora**, **Arch Linux** and **Alpine Linux** the script installs the same tools under their own names (e.g. `bind-utils`, `bind` or `bind-tools` for `dig`; `wireshark-cli` instead of `tshark`): run `./setup-sandbox.sh --list` on the system to see them. On **Ubuntu 26.04** `p7zip-full` no longer exists and `7zip` is installed in its place. Every supported release is installed from scratch by the [automatic tests](https://github.com/KonjikiNoYami1991/Sandbox/actions/workflows/tests.yml), which fail if a package is skipped. A few tools don't exist everywhere: `sipcalc` is not in the Arch repositories, `hping3` is not in Alpine's; `ipcalc` and `nmap` cover most of the same needs.
 
 Besides the packages, the script:
 
@@ -479,9 +479,9 @@ On **Arch Linux**, `signature is unknown trust` or `invalid or corrupted package
 </details>
 
 <details>
-<summary><b>The Ookla Speedtest download fails</b></summary>
+<summary><b>The Ookla Speedtest download fails, or <code>wrong checksum</code></b></summary>
 
-The rest of the installation continues anyway, and `speedtest-cli` is still available. You can try again later by re-running the script with `--skip-upgrade --only bandwidth`.
+The script tries the newest version first and then the previous one. An archive whose SHA-256 checksum differs from the one written in the script is discarded and never installed: if it happens on every run, the script probably needs an update. The rest of the installation continues anyway, and `speedtest-cli` is still available. You can try again later by re-running the script with `--skip-upgrade --only bandwidth`.
 
 </details>
 

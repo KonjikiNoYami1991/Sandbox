@@ -60,7 +60,7 @@ speedtest-menu
 How it works:
 
 1. Choose an area, then a city: the menu downloads the list of servers **active right now** in that city, from the same public search used by speedtest.net, so it never goes out of date.
-2. Choose a server: the test starts and shows live progress, exactly like `speedtest-ookla`.
+2. Choose a server: the test starts and shows the server in use and one live line for each phase (ping, download, upload) with the current value and the percentage.
 3. At the end you get a summary box (download, upload, ping, packet loss), and the result is saved to the history. Press Enter to go back to the menu and test another server.
 
 The first time, the menu asks you to accept Ookla's license and privacy policy (Yes/No). The history is kept in `~/.local/share/speedtest-menu/history.csv`, which you can open in a spreadsheet.
@@ -99,8 +99,9 @@ speedtest-ookla --accept-license --accept-gdpr
 | `speedtest-ookla -I eth0` | Use a specific network interface |
 | `speedtest-ookla -i 192.168.1.50` | Use a specific source IP address |
 | `speedtest-ookla -u Mbps` | Fixed output unit (`bps`, `kbps`, `Mbps`, `Gbps`, `B/s`, `kB/s`, `MB/s`, `GB/s`) |
-| `speedtest-ookla -a` | Automatic unit, decimal bits (Mbps, Gbps...) |
-| `speedtest-ookla -p no` | No live progress, cleaner output for logs |
+| `speedtest-ookla -a` | Automatic unit, decimal bits (Mbps, Gbps...); `-A` for bytes, `-b` and `-B` for binary prefixes |
+| `speedtest-ookla -P 0` | Number of decimals, from 0 to 8 (default 2) |
+| `speedtest-ookla -p no` | No progress bar, cleaner output for logs |
 | `speedtest-ookla -f json-pretty` | JSON output, readable |
 | `speedtest-ookla -f csv --output-header` | CSV output with header, handy for spreadsheets |
 

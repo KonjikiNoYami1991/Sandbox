@@ -33,12 +33,16 @@ echo "ok    real result parsed and saved"
 echo; echo "=== Reference servers of the tools guide"
 MISSING=0
 while IFS='|' read -r city provider id; do
-  search="$(sed 's/ (.*//; s/ã/a/g' <<<"$city")"
-  if speedtest-find --json -n 100 "$search" 2>/dev/null | jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null; then
-    echo "ok       $id  $city - $provider"
-  else
-    echo "MISSING  $id  $city - $provider"; MISSING=$((MISSING + 1))
-  fi
-  sleep 1
+  city="${city% (*}"
+  found=0
+  # By city (also without accents), then by provider name
+  for search in "$city" "${city//ã/a}" "${provider% (*}"; do
+    if speedtest-find --json -n 100 "$search" 2>/dev/null | jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null; then
+      found=1; break
+    fi
+    sleep 1
+  done
+  if [[ $found -eq 1 ]]; then echo "ok       $id  $city - $provider"
+  else echo "MISSING  $id  $city - $provider"; MISSING=$((MISSING + 1)); fi
 done < <(awk -F' *[|] *' 'NF >= 5 && $(NF-1) ~ /^`[0-9]+`$/ { id = $(NF-1); gsub(/`/, "", id); p = $(NF-2); sub(/ ✓$/, "", p); print $(NF-3) "|" p "|" id }' /src/docs/TOOLS.md | sort -u)
 echo "$MISSING reference server(s) not found"

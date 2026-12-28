@@ -60,7 +60,7 @@ speedtest-menu
 Come funziona:
 
 1. Scegli una zona, poi una città: il menu scarica l'elenco dei server **attivi in quel momento** in quella città, dalla stessa ricerca pubblica usata da speedtest.net, quindi non invecchia mai.
-2. Scegli un server: il test parte e mostra l'avanzamento in diretta, esattamente come `speedtest-ookla`.
+2. Scegli un server: il test parte e mostra il server in uso e una riga in diretta per ogni fase (ping, download, upload), con il valore corrente e la percentuale.
 3. Alla fine compare un riquadro riassuntivo (download, upload, ping, pacchetti persi) e il risultato viene salvato nello storico. Premi Invio per tornare al menu e provare un altro server.
 
 La prima volta il menu ti chiede di accettare la licenza e l'informativa privacy di Ookla (Sì/No). Lo storico è salvato in `~/.local/share/speedtest-menu/history.csv`, che puoi aprire con un foglio di calcolo.
@@ -99,8 +99,9 @@ speedtest-ookla --accept-license --accept-gdpr
 | `speedtest-ookla -I eth0` | Usa una specifica interfaccia di rete |
 | `speedtest-ookla -i 192.168.1.50` | Usa uno specifico indirizzo IP di origine |
 | `speedtest-ookla -u Mbps` | Unità fissa (`bps`, `kbps`, `Mbps`, `Gbps`, `B/s`, `kB/s`, `MB/s`, `GB/s`) |
-| `speedtest-ookla -a` | Unità automatica, in bit decimali (Mbps, Gbps...) |
-| `speedtest-ookla -p no` | Senza avanzamento live, output più pulito per i log |
+| `speedtest-ookla -a` | Unità automatica, in bit decimali (Mbps, Gbps...); `-A` per i byte, `-b` e `-B` per i prefissi binari |
+| `speedtest-ookla -P 0` | Numero di decimali, da 0 a 8 (predefinito 2) |
+| `speedtest-ookla -p no` | Senza barra di avanzamento, output più pulito per i log |
 | `speedtest-ookla -f json-pretty` | Output JSON leggibile |
 | `speedtest-ookla -f csv --output-header` | Output CSV con intestazione, comodo per i fogli di calcolo |
 

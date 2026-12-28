@@ -7,7 +7,7 @@ bash /src/setup-sandbox.sh -y --keep-timezone 2>&1 | tee "$OUT"
 echo; echo "=== Checks"
 FAILED=0
 check() { if "${@:2}" >/dev/null 2>&1; then echo "ok    $1"; else echo "FAIL  $1"; FAILED=1; fi; }
-# shellcheck disable=SC2317  # called through check
+# shellcheck disable=SC2317,SC2329  # called through check
 absent() { ! grep -qF -- "$1" "$OUT"; }
 
 check "release is supported"         absent "Supported: Debian"
