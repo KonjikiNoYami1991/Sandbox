@@ -32,8 +32,11 @@ Gli esempi usano `eth0`, il nome abituale dell'interfaccia nei container LXC e D
 - [Porte, socket e connessioni dirette](#-porte-socket-e-connessioni-dirette)
 - [Monitoraggio del traffico](#-monitoraggio-del-traffico)
 - [HTTP, TLS e download](#-http-tls-e-download)
+- [SNMP e WireGuard](#️-snmp-e-wireguard)
+- [Dischi, condivisioni e storage](#-dischi-condivisioni-e-storage)
 - [Monitoraggio e debug del sistema](#-monitoraggio-e-debug-del-sistema)
 - [Terminale e file](#-terminale-e-file)
+- [Ricette di diagnostica](#-ricette-di-diagnostica)
 - [Fonti](#-fonti)
 
 ---
@@ -443,6 +446,85 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 
 ---
 
+## 🛰️ SNMP e WireGuard
+
+**SNMP** legge contatori e stato di switch, router, access point, NAS e UPS che lo hanno attivo.
+
+| Comando | Cosa fa |
+|---------|---------|
+| `snmpwalk -v2c -c public 192.168.1.1 1.3.6.1.2.1.1` | Descrizione, nome, posizione e uptime di un dispositivo |
+| `snmpget -v2c -c public 192.168.1.1 1.3.6.1.2.1.1.3.0` | Solo l'uptime |
+| `snmpwalk -v2c -c public 192.168.1.1 1.3.6.1.2.1.2.2.1.2` | Nomi delle interfacce di rete |
+| `snmpwalk -v2c -c public 192.168.1.1 1.3.6.1.2.1.31.1.1.1.6` | Byte ricevuti su ogni interfaccia (contatori a 64 bit) |
+| `snmpwalk -v3 -l authPriv -u utente -a SHA -A <password-auth> -x AES -X <password-priv> 192.168.1.1 1.3.6.1.2.1.1` | Lo stesso con SNMPv3, autenticato e cifrato |
+
+> [!NOTE]
+> Gli esempi usano OID numerici perché funzionano ovunque: su Debian e Ubuntu i file che traducono nomi come `sysUpTime` (le MIB) non sono installati di default. `public` è la community predefinita più comune, sostituiscila con la tua. SNMP v1 e v2c inviano la community in chiaro: preferisci la v3 dove il dispositivo la supporta.
+
+Gli strumenti di **WireGuard**, per creare le chiavi e attivare o disattivare un tunnel VPN.
+
+| Comando | Cosa fa |
+|---------|---------|
+| `wg genkey \| tee private.key \| wg pubkey > public.key` | Crea una coppia di chiavi |
+| `wg show` | Tunnel attivi, peer, ultimo handshake e traffico |
+| `wg-quick up wg0` | Attiva il tunnel descritto in `/etc/wireguard/wg0.conf` |
+| `wg-quick down wg0` | Lo disattiva |
+
+> [!NOTE]
+> WireGuard vive nel kernel. Una VM o una macchina fisica hanno tutto il necessario. Un container usa il kernel dell'host: il modulo deve essere caricato sull'host e il container deve poter creare interfacce di rete (in Docker `--cap-add=NET_ADMIN`).
+
+---
+
+## 💾 Dischi, condivisioni e storage
+
+**Condivisioni di rete (SMB/CIFS)**, come quelle di un NAS o di un PC Windows.
+
+| Comando | Cosa fa |
+|---------|---------|
+| `smbclient -L //192.168.1.20 -U utente` | Elenca le condivisioni di un server |
+| `smbclient -L //192.168.1.20 -N` | Lo stesso, senza password (accesso guest) |
+| `smbclient //192.168.1.20/share -U utente` | Apre una condivisione con un prompt simile a FTP (`ls`, `get`, `put`, `exit`) |
+| `smbclient //192.168.1.20/share -U utente -c 'ls'` | Esegue un solo comando ed esce, comodo negli script |
+| `mount -t cifs //192.168.1.20/share /mnt -o username=utente,vers=3.1.1` | Monta una condivisione come cartella (VM, macchina fisica o container privilegiato) |
+| `rclone config` | Configurazione guidata di un remote: SMB, SFTP, WebDAV, S3 e molti servizi cloud |
+| `rclone lsd remote:` | Cartelle di un remote configurato |
+| `rclone copy -P cartella remote:backup` | Copia una cartella sul remote, con avanzamento |
+| `rclone sync -P --dry-run cartella remote:backup` | Mostra cosa cambierebbe una sincronizzazione, senza farla |
+
+> [!NOTE]
+> Il client NFS non viene installato, perché su Debian e Ubuntu porta con sé `rpcbind`, un servizio in ascolto sulla rete. Se ti serve, aggiungilo tu: `EXTRA_PACKAGES="nfs-common" ./setup-sandbox.sh -y --skip-upgrade` (`nfs-utils` su Fedora, Arch e Alpine).
+
+**Velocità di un disco o di una condivisione.**
+
+| Comando | Cosa fa |
+|---------|---------|
+| `fio --name=write --filename=/mnt/fio.test --size=1G --bs=1M --rw=write --direct=1 --end_fsync=1` | Scrittura sequenziale di 1 GB |
+| `fio --name=read --filename=/mnt/fio.test --size=1G --bs=1M --rw=read --direct=1` | Lettura sequenziale dello stesso file |
+| `fio --name=random --filename=/mnt/fio.test --size=1G --bs=4k --rw=randrw --direct=1 --numjobs=4 --group_reporting --runtime=30 --time_based` | Letture e scritture casuali da 4k per 30 secondi, 4 processi |
+| `pv file-grande.iso > /mnt/file-grande.iso` | Copia un file mostrando velocità, avanzamento e tempo rimasto |
+| `hdparm -Tt /dev/sda` | Test rapido di lettura di un disco e della cache |
+
+Alla fine elimina il file di prova: `rm /mnt/fio.test`.
+
+**Dischi e loro salute.**
+
+| Comando | Cosa fa |
+|---------|---------|
+| `lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT` | Dischi, partizioni e dove sono montati |
+| `lsscsi` | Dischi SCSI, SATA e USB, con il modello |
+| `parted -l` | Tabelle delle partizioni di tutti i dischi |
+| `smartctl --scan` | Dischi che supportano SMART |
+| `smartctl -H /dev/sda` | Verdetto sulla salute di un disco |
+| `smartctl -a /dev/sda` | Tutti i dati SMART: ore, temperatura, settori riallocati, errori |
+| `smartctl -t short /dev/sda` | Avvia un self-test breve (il risultato si legge poi con `-a`) |
+| `nvme list` | Unità NVMe |
+| `nvme smart-log /dev/nvme0` | Usura, temperatura ed errori di un'unità NVMe |
+
+> [!NOTE]
+> `smartctl`, `hdparm`, `nvme` e `lsscsi` parlano con l'hardware reale. Su una macchina fisica vedono tutto. In una VM vedono i dischi virtuali, che non hanno dati SMART a meno che un disco non sia passato direttamente alla VM. In un container di solito non vedono nulla: usali sull'host.
+
+---
+
 ## 💻 Monitoraggio e debug del sistema
 
 | Comando | Cosa fa |
@@ -464,6 +546,10 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `strace -f -e trace=network curl -s example.com` | Chiamate di sistema di rete di un comando |
 | `journalctl -f` | Log di sistema, in diretta |
 | `journalctl -u vnstat` | Log di un servizio preciso |
+| `dmidecode -t system` | Produttore, modello e numero di serie della macchina (`-t memory` per i moduli di RAM) |
+| `lshw -short` | Riepilogo dell'hardware: CPU, memoria, dischi, schede di rete |
+| `stress-ng --cpu 4 --timeout 30s --metrics-brief` | Carica 4 core per 30 secondi, per provare raffreddamento, limiti o monitoraggio |
+| `stress-ng --vm 1 --vm-bytes 512M --timeout 30s` | Riempie e usa 512 MB di memoria per 30 secondi |
 | `sandbox-info` | Riepilogo di questo sistema (ambiente, OS, risorse, rete) |
 
 ---
@@ -484,6 +570,122 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `python3 -m venv .venv && . .venv/bin/activate` | Ambiente Python isolato |
 | `python3 -m http.server 8000` | Server web istantaneo per la cartella corrente |
 | `bc -l` | Calcolatrice, es. `echo "940/8" \| bc -l` |
+| `rg -n "error" /var/log` | Cerca testo nei file, in modo ricorsivo e veloce (ripgrep) |
+| `rg -i timeout -g '*.conf' /etc` | Lo stesso, senza distinguere maiuscole e solo nei file `.conf` |
+| `rg --files \| fzf` | Scegli un file da un elenco digitando qualche lettera del nome |
+| `mc` | Midnight Commander: file manager a due pannelli, apre anche archivi e SFTP |
+
+---
+
+## 🧪 Ricette di diagnostica
+
+Percorsi brevi tra gli strumenti qui sopra, per le domande più comuni. Ogni passo restringe il problema: fermati al primo che fallisce.
+
+### "Internet sembra lento"
+
+```bash
+# 1. Dove sono, e da quale gateway e DNS esco?
+sandbox-info
+```
+
+```bash
+# 2. La rete locale è sana? Perdite o tempi alti qui indicano Wi-Fi, cavo o switch
+ping -c 20 "$(ip route show default | awk '{print $3; exit}')"
+```
+
+```bash
+# 3. Il percorso verso internet è sano? Conta solo la perdita che arriva fino all'ultimo hop
+mtr -rwzc 50 1.1.1.1
+```
+
+```bash
+# 4. Quanto va la linea adesso? Prova il server del tuo operatore, poi un altro
+speedtest-menu
+```
+
+Se il passo 4 è lento ma i passi 2 e 3 sono puliti, il limite è la linea o l'operatore. Se già il passo 2 mostra perdite, sistema prima la rete locale.
+
+### "Un sito non si apre: è il DNS?"
+
+```bash
+# 1. Il nome si risolve con il DNS del sistema?
+dig +short example.com
+```
+
+```bash
+# 2. E con un resolver pubblico? Se funziona solo questo, il problema è il tuo DNS
+dig +short @1.1.1.1 example.com
+```
+
+```bash
+# 3. Il server risponde? Mostra dove va il tempo: DNS, connessione, TLS, primo byte
+curl -s -o /dev/null -w "dns %{time_namelookup}s · connect %{time_connect}s · tls %{time_appconnect}s · primo byte %{time_starttransfer}s\n" https://example.com
+```
+
+### "Non raggiungo un host o un servizio"
+
+```bash
+# 1. L'host è acceso? arping funziona anche se blocca il ping (solo rete locale)
+ping -c 3 192.168.1.10; arping -c 3 192.168.1.10
+```
+
+```bash
+# 2. La porta è aperta? "refused" = host acceso, servizio spento; "timed out" = firewall o rotta sbagliata
+nc -zv -w 3 192.168.1.10 443
+```
+
+```bash
+# 3. Dove si fermano i pacchetti? Traceroute TCP sulla stessa porta
+traceroute -T -p 443 192.168.1.10
+```
+
+```bash
+# 4. I miei pacchetti partono, e torna indietro qualcosa?
+tcpdump -i eth0 -n host 192.168.1.10 and port 443
+```
+
+### "La copia verso il NAS è lenta"
+
+```bash
+# 1. Velocità pura della rete tra le due macchine (avvia "iperf3 -s" dall'altra parte)
+iperf3 -c 192.168.1.20 -P 4
+```
+
+```bash
+# 2. Velocità della condivisione, una volta montata su /mnt
+fio --name=write --filename=/mnt/fio.test --size=1G --bs=1M --rw=write --direct=1 --end_fsync=1
+```
+
+```bash
+# 3. Il collegamento è negoziato alla velocità attesa? (VM o macchina fisica)
+ethtool eth0 | grep -E 'Speed|Duplex'
+```
+
+Se iperf3 è veloce e fio è lento, la rete è a posto e il limite sono i dischi o il protocollo di condivisione. Se anche iperf3 è lento, guarda cavi, porte dello switch e velocità del collegamento.
+
+### "Chi sta usando tutta la banda?"
+
+```bash
+# Per connessione, poi per processo, poi nel tempo
+iftop -i eth0 -n -P
+nethogs eth0
+vnstat -h
+```
+
+### "I pacchetti grandi si perdono" (MTU)
+
+```bash
+# 1472 + 28 byte di intestazioni = 1500. Se questo fallisce e 1400 funziona, il percorso ha una MTU più piccola
+ping -c 3 -M do -s 1472 1.1.1.1
+ping -c 3 -M do -s 1400 1.1.1.1
+```
+
+```bash
+# Trova la MTU dell'intero percorso
+tracepath 1.1.1.1
+```
+
+Tipico con le VPN e le linee PPPoE (MTU 1492).
 
 ---
 

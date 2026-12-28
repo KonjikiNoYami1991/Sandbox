@@ -24,7 +24,7 @@ fi
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.7.0"
+SCRIPT_VERSION="1.8.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSIONS=("1.3.0" "1.2.0")   # preferred first, the next one is the fallback
 # SHA-256 of the official archives, "<version>:<architecture>". The archive is
@@ -52,38 +52,42 @@ set_groups() {
   case "$1" in
     apt) GROUPS_PKGS=(
       [base]="ca-certificates gnupg apt-transport-https lsb-release locales tzdata sudo bash-completion less man-db file bc whiptail"
-      [network]="net-tools iproute2 iputils-ping iputils-tracepath iputils-arping traceroute mtr-tiny bind9-dnsutils ldnsutils whois netcat-openbsd socat telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping hping3 ngrep"
+      [network]="net-tools iproute2 iputils-ping iputils-tracepath iputils-arping traceroute mtr-tiny bind9-dnsutils ldnsutils whois netcat-openbsd socat telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping hping3 ngrep snmp wireguard-tools"
       [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
       [web]="curl wget httpie aria2 openssl openssh-client lftp"
-      [system]="htop btop atop sysstat lsof strace psmisc procps pciutils usbutils iotop ncdu tree"
-      [tools]="vim nano tmux screen git jq rsync zip unzip p7zip-full xz-utils zstd"
+      [system]="htop btop atop sysstat lsof strace psmisc procps pciutils usbutils iotop ncdu tree dmidecode lshw stress-ng"
+      [storage]="smbclient cifs-utils smartmontools fio hdparm nvme-cli lsscsi parted util-linux rclone"
+      [tools]="vim nano tmux screen git jq rsync zip unzip p7zip-full xz-utils zstd ripgrep fzf mc pv"
       [dev]="python3 python3-pip python3-venv build-essential"
     ) ;;
     dnf) GROUPS_PKGS=(
       [base]="ca-certificates gnupg2 glibc-langpack-en tzdata sudo bash-completion less man-db file bc newt which"
-      [network]="net-tools iproute iputils traceroute mtr bind-utils ldns-utils whois netcat socat telnet ethtool ipcalc sipcalc nmap tcpdump wireshark-cli arp-scan fping hping3 ngrep"
+      [network]="net-tools iproute iputils traceroute mtr bind-utils ldns-utils whois netcat socat telnet ethtool ipcalc sipcalc nmap tcpdump wireshark-cli arp-scan fping hping3 ngrep net-snmp-utils wireguard-tools"
       [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
       [web]="curl wget httpie aria2 openssl openssh-clients lftp"
-      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree"
-      [tools]="vim-enhanced nano tmux screen git jq rsync zip unzip 7zip xz zstd"
+      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree dmidecode lshw stress-ng"
+      [storage]="samba-client cifs-utils smartmontools fio hdparm nvme-cli lsscsi parted util-linux rclone"
+      [tools]="vim-enhanced nano tmux screen git jq rsync zip unzip 7zip xz zstd ripgrep fzf mc pv"
       [dev]="python3 python3-pip gcc gcc-c++ make"
     ) ;;
     pacman) GROUPS_PKGS=(
       [base]="ca-certificates gnupg tzdata sudo bash-completion less man-db file bc libnewt which"
-      [network]="net-tools iproute2 iputils traceroute mtr bind ldns whois openbsd-netcat socat inetutils ethtool ipcalc nmap tcpdump wireshark-cli arp-scan fping hping ngrep"
+      [network]="net-tools iproute2 iputils traceroute mtr bind ldns whois openbsd-netcat socat inetutils ethtool ipcalc nmap tcpdump wireshark-cli arp-scan fping hping ngrep net-snmp wireguard-tools"
       [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
       [web]="curl wget httpie aria2 openssl openssh lftp"
-      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree"
-      [tools]="vim nano tmux screen git jq rsync zip unzip 7zip xz zstd"
+      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree dmidecode lshw stress-ng"
+      [storage]="smbclient cifs-utils smartmontools fio hdparm nvme-cli lsscsi parted util-linux rclone"
+      [tools]="vim nano tmux screen git jq rsync zip unzip 7zip xz zstd ripgrep fzf mc pv"
       [dev]="python python-pip base-devel"
     ) ;;
     apk) GROUPS_PKGS=(
       [base]="ca-certificates gnupg tzdata sudo bash bash-completion less mandoc man-pages file bc newt ncurses"
-      [network]="net-tools iproute2 iputils traceroute mtr bind-tools drill whois netcat-openbsd socat inetutils-telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping ngrep"
+      [network]="net-tools iproute2 iputils traceroute mtr bind-tools drill whois netcat-openbsd socat inetutils-telnet ethtool ipcalc sipcalc nmap tcpdump tshark arp-scan fping ngrep net-snmp-tools wireguard-tools"
       [bandwidth]="speedtest-cli iperf3 iperf nload iftop bmon nethogs vnstat"
       [web]="curl wget httpie aria2 openssl openssh-client-default lftp"
-      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree"
-      [tools]="vim nano tmux screen git jq rsync zip unzip 7zip xz zstd"
+      [system]="htop btop atop sysstat lsof strace psmisc procps-ng pciutils usbutils iotop ncdu tree dmidecode lshw stress-ng"
+      [storage]="samba-client cifs-utils smartmontools fio hdparm nvme-cli lsscsi parted util-linux rclone"
+      [tools]="vim nano tmux screen git jq rsync zip unzip 7zip xz zstd ripgrep fzf mc pv"
       [dev]="python3 py3-pip build-base"
     ) ;;
   esac
@@ -92,7 +96,7 @@ set_groups() {
 # (p7zip-full is gone from Ubuntu 26.04; on Debian 12 and Ubuntu 22.04 it is
 # still needed, because there '7zip' has no '7z' command)
 declare -A RENAMED_PKGS=([p7zip-full]=7zip)
-GROUP_ORDER=(base network bandwidth web system tools dev)
+GROUP_ORDER=(base network bandwidth web system storage tools dev)
 
 # --------------------------------------------------------------------------
 # Output helpers

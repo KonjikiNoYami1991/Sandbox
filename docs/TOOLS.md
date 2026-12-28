@@ -32,8 +32,11 @@ The examples use `eth0`, the usual interface name in LXC and Docker containers. 
 - [Ports, sockets and raw connections](#-ports-sockets-and-raw-connections)
 - [Traffic monitoring](#-traffic-monitoring)
 - [HTTP, TLS and downloads](#-http-tls-and-downloads)
+- [SNMP and WireGuard](#️-snmp-and-wireguard)
+- [Disks, shares and storage](#-disks-shares-and-storage)
 - [System monitoring and debugging](#-system-monitoring-and-debugging)
 - [Terminal and file utilities](#-terminal-and-file-utilities)
+- [Troubleshooting recipes](#-troubleshooting-recipes)
 - [Sources](#-sources)
 
 ---
@@ -443,6 +446,85 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 
 ---
 
+## 🛰️ SNMP and WireGuard
+
+**SNMP** reads counters and status from switches, routers, access points, NAS units and UPSes that have it enabled.
+
+| Command | What it does |
+|---------|--------------|
+| `snmpwalk -v2c -c public 192.168.1.1 1.3.6.1.2.1.1` | System description, name, location and uptime of a device |
+| `snmpget -v2c -c public 192.168.1.1 1.3.6.1.2.1.1.3.0` | Uptime only |
+| `snmpwalk -v2c -c public 192.168.1.1 1.3.6.1.2.1.2.2.1.2` | Names of the network interfaces |
+| `snmpwalk -v2c -c public 192.168.1.1 1.3.6.1.2.1.31.1.1.1.6` | Bytes received on each interface (64-bit counters) |
+| `snmpwalk -v3 -l authPriv -u user -a SHA -A <auth-pass> -x AES -X <priv-pass> 192.168.1.1 1.3.6.1.2.1.1` | The same with SNMPv3, authenticated and encrypted |
+
+> [!NOTE]
+> The examples use numeric OIDs because they work everywhere: on Debian and Ubuntu the files that translate names like `sysUpTime` (the MIBs) are not installed by default. `public` is the usual default community, change it to yours. SNMP v1 and v2c send the community in clear text: prefer v3 where the device supports it.
+
+**WireGuard** tools, to create keys and bring a VPN tunnel up or down.
+
+| Command | What it does |
+|---------|--------------|
+| `wg genkey \| tee private.key \| wg pubkey > public.key` | Create a key pair |
+| `wg show` | Active tunnels, peers, last handshake and traffic |
+| `wg-quick up wg0` | Bring up the tunnel described in `/etc/wireguard/wg0.conf` |
+| `wg-quick down wg0` | Bring it down |
+
+> [!NOTE]
+> WireGuard lives in the kernel. A VM or a physical machine has everything it needs. A container uses the host's kernel: the module must be loaded on the host, and the container needs the right to create network interfaces (in Docker `--cap-add=NET_ADMIN`).
+
+---
+
+## 💾 Disks, shares and storage
+
+**Network shares (SMB/CIFS)**, such as those of a NAS or a Windows PC.
+
+| Command | What it does |
+|---------|--------------|
+| `smbclient -L //192.168.1.20 -U user` | List the shares of a server |
+| `smbclient -L //192.168.1.20 -N` | Same, without a password (guest access) |
+| `smbclient //192.168.1.20/share -U user` | Open a share with an FTP-like prompt (`ls`, `get`, `put`, `exit`) |
+| `smbclient //192.168.1.20/share -U user -c 'ls'` | Run one command and exit, handy in scripts |
+| `mount -t cifs //192.168.1.20/share /mnt -o username=user,vers=3.1.1` | Mount a share as a folder (VM, physical machine or privileged container) |
+| `rclone config` | Guided setup of a remote: SMB, SFTP, WebDAV, S3 and many cloud services |
+| `rclone lsd remote:` | Folders of a configured remote |
+| `rclone copy -P folder remote:backup` | Copy a folder to the remote, with progress |
+| `rclone sync -P --dry-run folder remote:backup` | Show what a sync would change, without doing it |
+
+> [!NOTE]
+> The NFS client is not installed, because on Debian and Ubuntu it brings in `rpcbind`, a service that listens on the network. If you need it, add it yourself: `EXTRA_PACKAGES="nfs-common" ./setup-sandbox.sh -y --skip-upgrade` (`nfs-utils` on Fedora, Arch and Alpine).
+
+**Speed of a disk or a share.**
+
+| Command | What it does |
+|---------|--------------|
+| `fio --name=write --filename=/mnt/fio.test --size=1G --bs=1M --rw=write --direct=1 --end_fsync=1` | Sequential write of 1 GB |
+| `fio --name=read --filename=/mnt/fio.test --size=1G --bs=1M --rw=read --direct=1` | Sequential read of the same file |
+| `fio --name=random --filename=/mnt/fio.test --size=1G --bs=4k --rw=randrw --direct=1 --numjobs=4 --group_reporting --runtime=30 --time_based` | Random 4k reads and writes for 30 seconds, 4 jobs |
+| `pv big-file.iso > /mnt/big-file.iso` | Copy a file showing speed, progress and time left |
+| `hdparm -Tt /dev/sda` | Quick read test of a disk and of the cache |
+
+Delete the test file when you are done: `rm /mnt/fio.test`.
+
+**Disks and their health.**
+
+| Command | What it does |
+|---------|--------------|
+| `lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT` | Disks, partitions and where they are mounted |
+| `lsscsi` | SCSI, SATA and USB disks, with model |
+| `parted -l` | Partition tables of all disks |
+| `smartctl --scan` | Disks that support SMART |
+| `smartctl -H /dev/sda` | Health verdict of a disk |
+| `smartctl -a /dev/sda` | All SMART data: hours, temperature, reallocated sectors, errors |
+| `smartctl -t short /dev/sda` | Start a short self-test (read the result later with `-a`) |
+| `nvme list` | NVMe drives |
+| `nvme smart-log /dev/nvme0` | Wear, temperature and errors of an NVMe drive |
+
+> [!NOTE]
+> `smartctl`, `hdparm`, `nvme` and `lsscsi` talk to real hardware. On a physical machine they see everything. In a VM they see the virtual disks, which have no SMART data unless a disk is passed through. In a container they usually see nothing: run them on the host.
+
+---
+
 ## 💻 System monitoring and debugging
 
 | Command | What it does |
@@ -464,6 +546,10 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `strace -f -e trace=network curl -s example.com` | Network-related system calls of a command |
 | `journalctl -f` | System log, live |
 | `journalctl -u vnstat` | Log of a specific service |
+| `dmidecode -t system` | Maker, model and serial number of the machine (`-t memory` for the RAM modules) |
+| `lshw -short` | Summary of the hardware: CPU, memory, disks, network cards |
+| `stress-ng --cpu 4 --timeout 30s --metrics-brief` | Load 4 CPU cores for 30 seconds, to test cooling, limits or monitoring |
+| `stress-ng --vm 1 --vm-bytes 512M --timeout 30s` | Fill and use 512 MB of memory for 30 seconds |
 | `sandbox-info` | Overview of this system (environment, OS, resources, network) |
 
 ---
@@ -484,6 +570,122 @@ for s in 1.1.1.1 8.8.8.8 9.9.9.9; do echo -n "$s: "; dig @"$s" example.com | awk
 | `python3 -m venv .venv && . .venv/bin/activate` | Isolated Python environment |
 | `python3 -m http.server 8000` | Instant web server for the current folder |
 | `bc -l` | Calculator, e.g. `echo "940/8" \| bc -l` |
+| `rg -n "error" /var/log` | Search text in files, recursively and fast (ripgrep) |
+| `rg -i timeout -g '*.conf' /etc` | Same, case-insensitive and only in `.conf` files |
+| `rg --files \| fzf` | Pick a file from a list by typing a few letters of its name |
+| `mc` | Midnight Commander: two-panel file manager, also browses archives and SFTP |
+
+---
+
+## 🧪 Troubleshooting recipes
+
+Short paths through the tools above, for the most common questions. Each step narrows the problem down: stop at the first one that fails.
+
+### "The internet feels slow"
+
+```bash
+# 1. Where am I, and through which gateway and DNS do I go out?
+sandbox-info
+```
+
+```bash
+# 2. Is the local network healthy? Loss or high times here point to Wi-Fi, cable or switch
+ping -c 20 "$(ip route show default | awk '{print $3; exit}')"
+```
+
+```bash
+# 3. Is the path to the internet healthy? Look for loss that continues to the last hop
+mtr -rwzc 50 1.1.1.1
+```
+
+```bash
+# 4. How fast is the line right now? Test your provider's server, then another one
+speedtest-menu
+```
+
+If step 4 is slow but steps 2 and 3 are clean, the limit is the line or the provider. If step 2 already shows loss, fix the local network first.
+
+### "A website does not open: is it DNS?"
+
+```bash
+# 1. Does the name resolve with the system's DNS?
+dig +short example.com
+```
+
+```bash
+# 2. And with a public resolver? If only this one works, the problem is your DNS
+dig +short @1.1.1.1 example.com
+```
+
+```bash
+# 3. Does the server answer? Shows where the time goes: DNS, connection, TLS, first byte
+curl -s -o /dev/null -w "dns %{time_namelookup}s · connect %{time_connect}s · tls %{time_appconnect}s · first byte %{time_starttransfer}s\n" https://example.com
+```
+
+### "I cannot reach a host or a service"
+
+```bash
+# 1. Is the host alive? arping also works when it blocks ping (local network only)
+ping -c 3 192.168.1.10; arping -c 3 192.168.1.10
+```
+
+```bash
+# 2. Is the port open? "refused" = host up, service down; "timed out" = firewall or wrong route
+nc -zv -w 3 192.168.1.10 443
+```
+
+```bash
+# 3. Where do the packets stop? TCP traceroute on the same port
+traceroute -T -p 443 192.168.1.10
+```
+
+```bash
+# 4. Do my packets leave, and does anything come back?
+tcpdump -i eth0 -n host 192.168.1.10 and port 443
+```
+
+### "Copying to the NAS is slow"
+
+```bash
+# 1. Raw network speed between the two machines (start "iperf3 -s" on the other side)
+iperf3 -c 192.168.1.20 -P 4
+```
+
+```bash
+# 2. Speed of the share itself, once it is mounted on /mnt
+fio --name=write --filename=/mnt/fio.test --size=1G --bs=1M --rw=write --direct=1 --end_fsync=1
+```
+
+```bash
+# 3. Is the link negotiated at the expected speed? (VM or physical machine)
+ethtool eth0 | grep -E 'Speed|Duplex'
+```
+
+If iperf3 is fast and fio is slow, the network is fine and the limit is the disks or the sharing protocol. If iperf3 is slow too, look at cables, switch ports and link speed.
+
+### "Who is using all the bandwidth?"
+
+```bash
+# By connection, then by process, then over time
+iftop -i eth0 -n -P
+nethogs eth0
+vnstat -h
+```
+
+### "Large packets get lost" (MTU)
+
+```bash
+# 1472 + 28 bytes of headers = 1500. If this fails and 1400 works, the path has a smaller MTU
+ping -c 3 -M do -s 1472 1.1.1.1
+ping -c 3 -M do -s 1400 1.1.1.1
+```
+
+```bash
+# Finds the MTU of the whole path
+tracepath 1.1.1.1
+```
+
+Typical with VPNs and PPPoE lines (MTU 1492).
 
 ---
 

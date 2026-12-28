@@ -30,19 +30,34 @@ echo "ok    real result parsed and saved"
 
 # Reference servers of the tools guide: is each ID still in Ookla's public
 # server search for its city? (rows ending with a server ID in backticks)
+# One search per city, with a pause: the search answers badly to bursts.
 echo; echo "=== Reference servers of the tools guide"
 MISSING=0
+declare -A CITY_IDS=()
+city_ids() {   # fills CITY_IDS[city] with " id id ... " or "error"
+  local city="$1" term ids="" answer
+  local terms=("$city")
+  [[ "${city//ã/a}" == "$city" ]] || terms+=("${city//ã/a}")
+  for term in "${terms[@]}"; do
+    for _ in 1 2 3; do
+      sleep 3
+      if answer="$(speedtest-find --json -n 100 "$term" 2>/dev/null)" && jq -e 'type == "array"' <<<"$answer" >/dev/null 2>&1; then
+        ids+=" $(jq -r '[.[].id | tostring] | join(" ")' <<<"$answer")"
+        echo "         search '$term': $(jq 'length' <<<"$answer") servers"
+        continue 2
+      fi
+    done
+    CITY_IDS[$city]="error"; return
+  done
+  CITY_IDS[$city]="$ids "
+}
 while IFS='|' read -r city provider id; do
   city="${city% (*}"
-  found=0
-  # By city (also without accents), then by provider name
-  for search in "$city" "${city//ã/a}" "${provider% (*}"; do
-    if speedtest-find --json -n 100 "$search" 2>/dev/null | jq -e --arg id "$id" 'any(.[]; (.id | tostring) == $id)' >/dev/null; then
-      found=1; break
-    fi
-    sleep 1
-  done
-  if [[ $found -eq 1 ]]; then echo "ok       $id  $city - $provider"
-  else echo "MISSING  $id  $city - $provider"; MISSING=$((MISSING + 1)); fi
+  [[ -n "${CITY_IDS[$city]:-}" ]] || city_ids "$city"
+  case "${CITY_IDS[$city]}" in
+    error)       echo "ERROR    $id  $city - $provider (search failed)" ;;
+    *" $id "*)   echo "ok       $id  $city - $provider" ;;
+    *)           echo "MISSING  $id  $city - $provider"; MISSING=$((MISSING + 1)) ;;
+  esac
 done < <(awk -F' *[|] *' 'NF >= 5 && $(NF-1) ~ /^`[0-9]+`$/ { id = $(NF-1); gsub(/`/, "", id); p = $(NF-2); sub(/ ✓$/, "", p); print $(NF-3) "|" p "|" id }' /src/docs/TOOLS.md | sort -u)
 echo "$MISSING reference server(s) not found"

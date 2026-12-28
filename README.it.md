@@ -42,6 +42,7 @@ La macchina o il container li crei tu, come preferisci: lo script pensa solo a q
 - [Guida agli strumenti](docs/TOOLS.it.md) 📖
 - [Note sugli ambienti](#-note-sugli-ambienti)
 - [Risoluzione problemi](#-risoluzione-problemi)
+- [Come viene testato](#-come-viene-testato)
 - [Licenza](#-licenza)
 
 ## ✨ Caratteristiche
@@ -239,11 +240,12 @@ La parte `?nocache=...` evita di ricevere una copia tenuta in cache da GitHub, f
 | Gruppo | A cosa serve | Pacchetti |
 |--------|--------------|-----------|
 | `base` | Fondamenta del sistema, **sempre incluso** | ca-certificates, gnupg, apt-transport-https, lsb-release, locales, tzdata, sudo, bash-completion, less, man-db, file, bc, whiptail |
-| `network` | Diagnostica e analisi di rete | net-tools, iproute2, iputils-ping, iputils-tracepath, iputils-arping, traceroute, mtr-tiny, bind9-dnsutils, ldnsutils, whois, netcat-openbsd, socat, telnet, ethtool, ipcalc, sipcalc, nmap, tcpdump, tshark, arp-scan, fping, hping3, ngrep |
+| `network` | Diagnostica e analisi di rete | net-tools, iproute2, iputils-ping, iputils-tracepath, iputils-arping, traceroute, mtr-tiny, bind9-dnsutils, ldnsutils, whois, netcat-openbsd, socat, telnet, ethtool, ipcalc, sipcalc, nmap, tcpdump, tshark, arp-scan, fping, hping3, ngrep, snmp, wireguard-tools |
 | `bandwidth` | Test di velocità e monitoraggio del traffico | speedtest-cli, iperf3, iperf, nload, iftop, bmon, nethogs, vnstat + Ookla Speedtest CLI |
 | `web` | Download, HTTP e connessioni remote | curl, wget, httpie, aria2, openssl, openssh-client, lftp |
-| `system` | Monitoraggio e debug del sistema | htop, btop, atop, sysstat, lsof, strace, psmisc, procps, pciutils, usbutils, iotop, ncdu, tree |
-| `tools` | Editor, terminale e archivi | vim, nano, tmux, screen, git, jq, rsync, zip, unzip, p7zip-full, xz-utils, zstd |
+| `system` | Monitoraggio e debug del sistema | htop, btop, atop, sysstat, lsof, strace, psmisc, procps, pciutils, usbutils, iotop, ncdu, tree, dmidecode, lshw, stress-ng |
+| `storage` | Condivisioni di rete, velocità e salute dei dischi | smbclient, cifs-utils, smartmontools, fio, hdparm, nvme-cli, lsscsi, parted, util-linux, rclone |
+| `tools` | Editor, terminale e archivi | vim, nano, tmux, screen, git, jq, rsync, zip, unzip, p7zip-full, xz-utils, zstd, ripgrep, fzf, mc, pv |
 | `dev` | Scripting e compilazione | python3, python3-pip, python3-venv, build-essential |
 
 I nomi qui sopra sono quelli di Debian e Ubuntu. Su **Fedora**, **Arch Linux** e **Alpine Linux** lo script installa gli stessi strumenti con i loro nomi (es. `bind-utils`, `bind` o `bind-tools` per `dig`; `wireshark-cli` al posto di `tshark`): lancia `./setup-sandbox.sh --list` sul sistema per vederli. Su **Ubuntu 26.04** `p7zip-full` non esiste più e al suo posto viene installato `7zip`. Ogni versione supportata viene installata da zero dai [test automatici](https://github.com/KonjikiNoYami1991/Sandbox/actions/workflows/tests.yml), che falliscono se un pacchetto viene saltato. Alcuni strumenti non esistono ovunque: `sipcalc` non è nei repository di Arch, `hping3` non è in quelli di Alpine; `ipcalc` e `nmap` coprono gran parte degli stessi usi.
@@ -349,8 +351,11 @@ Alla fine stampa un riepilogo con la durata di ogni fase.
 | `nload` | Traffico di rete in tempo reale |
 | `vnstat` | Statistiche storiche del traffico |
 | `btop` | Monitor di sistema interattivo |
+| `smbclient -L //<nas> -U <utente>` | Elenca le condivisioni di un NAS o di un PC Windows |
+| `fio`, `smartctl -a /dev/sda` | Velocità e salute dei dischi |
+| `snmpwalk`, `wg` | Interrogazioni SNMP e tunnel WireGuard |
 
-📖 Per tutti gli strumenti, con comandi pratici, server per gli speedtest e server iperf3 pubblici, vedi la **[Guida agli strumenti](docs/TOOLS.it.md)**.
+📖 Per tutti gli strumenti, con comandi pratici, server per gli speedtest, server iperf3 pubblici e ricette di diagnostica passo passo, vedi la **[Guida agli strumenti](docs/TOOLS.it.md)**.
 
 ## 🐧 Note sugli ambienti
 
@@ -502,6 +507,30 @@ tail -f /var/log/setup-sandbox.log
 Senza un terminale collegato lo script non può chiedere conferma, quindi si ferma per sicurezza. Aggiungi `-y`: `curl -fsSL <url> | bash -s -- -y`.
 
 </details>
+
+## ✅ Come viene testato
+
+Ogni modifica al repository fa partire questi [test automatici](https://github.com/KonjikiNoYami1991/Sandbox/actions/workflows/tests.yml) su GitHub:
+
+| Test | Cosa controlla |
+|------|----------------|
+| ShellCheck | Lo script e i test non hanno errori di sintassi né gli errori di shell più comuni |
+| Installazione su ogni versione | Un'installazione completa da zero in un container di Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 44/45, Arch Linux e Alpine 3.24/3.25. Fallisce se un pacchetto viene saltato, se un passo fallisce o se manca un comando mostrato nella [Guida agli strumenti](docs/TOOLS.it.md) |
+| Checksum di Ookla | Gli archivi sul sito di Ookla corrispondono ancora ai checksum scritti nello script |
+| speedtest-menu | Il menu legge correttamente risultati ed errori, con un client simulato |
+| Test di velocità reale | Un test vero con `speedtest-menu`, più un controllo dei server di riferimento della guida. È solo informativo: dipende dai server di Ookla, quindi non blocca mai una modifica |
+
+Per lanciarli da te servono `shellcheck`, `jq` e Docker:
+
+```bash
+shellcheck setup-sandbox.sh tests/*.sh && tests/speedtest-menu.sh
+```
+
+```bash
+tests/install.sh debian:13
+```
+
+Cosa i test non coprono: girano in container Docker, quindi i servizi (vnStat), i container LXC veri, le VM, WSL e gli strumenti che hanno bisogno di hardware reale non vengono provati.
 
 ## 📄 Licenza
 
