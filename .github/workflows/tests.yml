@@ -30,6 +30,14 @@ jobs:
       - uses: actions/checkout@v7
       - run: tests/speedtest-menu.sh
 
+  guided:
+    name: Guided programs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/sandbox-menu.sh
+
   checksums:
     name: Ookla checksums
     runs-on: ubuntu-26.04

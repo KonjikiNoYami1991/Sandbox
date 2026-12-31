@@ -18,6 +18,10 @@ check "speedtest-ookla runs"         speedtest-ookla --version
 check "speedtest-ookla has jsonl"    sh -c "speedtest-ookla --help 2>&1 | grep -qw jsonl"
 check "sandbox-info runs"            sandbox-info
 check "speedtest-menu lists cities"  speedtest-menu --list-cities
+check "sandbox-menu shows its help"   sh -c "sandbox-menu --help | grep -q sandbox-host"
+for name in internet host dns web lan nas disk traffic; do
+  check "sandbox-$name runs (dry run)" sh -c "sandbox-$name --dry-run 192.168.1.20 | grep -q 'not executed'"
+done
 check "city command exists"          test -x /usr/local/bin/speedtest-milan
 for cmd in curl jq nmap mtr dig iperf3 tcpdump tshark btop git python3 7z; do
   check "$cmd is installed" command -v "$cmd"

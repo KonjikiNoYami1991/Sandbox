@@ -49,6 +49,7 @@ La macchina o il container li crei tu, come preferisci: lo script pensa solo a q
 
 - 🚀 **Un comando e via**: lo scarichi e lo lanci direttamente dalla shell del sistema.
 - 🌍 **Gira ovunque**: VM, container LXC, WSL, Docker o macchina fisica, su Debian, Ubuntu, Fedora, Arch Linux e Alpine Linux; distribuzione e ambiente vengono riconosciuti in automatico.
+- 🧭 **Programmi guidati**: `sandbox-menu` e i suoi comandi fanno i lavori comuni un passo alla volta (la connessione è sana? perché non raggiungo quell'host? quanto è veloce il NAS?), mostrando ogni comando che lanciano e spiegando il risultato, in italiano o in inglese. Non serve conoscere prima gli strumenti.
 - 🧩 **Modulare**: i pacchetti sono divisi in gruppi; installi solo quelli che ti servono.
 - 🛡️ **Tollerante**: se un pacchetto non esiste nella tua distribuzione o versione, viene saltato con un avviso e l'installazione prosegue.
 - 🔏 **Download verificato**: l'archivio di Ookla viene installato solo se il suo checksum SHA-256 corrisponde a quello scritto nello script.
@@ -255,6 +256,7 @@ Oltre ai pacchetti, lo script:
 - 📶 installa il **client ufficiale Ookla Speedtest** come `speedtest-ookla`, in `/usr/local/bin`. Il nome diverso evita il conflitto con `speedtest-cli` della distribuzione, così hai entrambi;
 - 🎛️ aggiunge **`speedtest-menu`**, uno speedtest interattivo: scegli zona, città e server dai menu, senza scrivere, come sul sito. Ogni città principale ha anche un suo comando, es. `speedtest-milan`, `speedtest-frankfurt`, `speedtest-new-york`;
 - 🔎 aggiunge il comando **`speedtest-find`**, che cerca i server Speedtest in qualsiasi città o paese, es. `speedtest-find Frankfurt`;
+- 🧭 aggiunge i **programmi guidati**: `sandbox-menu` e i comandi `sandbox-internet`, `sandbox-host`, `sandbox-dns`, `sandbox-web`, `sandbox-lan`, `sandbox-nas`, `sandbox-disk` e `sandbox-traffic`. Usano gli strumenti installati al posto tuo, mostrano ogni comando e spiegano il risultato (vedi la [Guida agli strumenti](docs/TOOLS.it.md#-programmi-guidati));
 - 🧾 aggiunge il comando **`sandbox-info`**, che riassume ambiente (VM, container, WSL o macchina fisica), OS, risorse, indirizzi IP, gateway e DNS;
 - 📊 avvia **vnStat**, che comincia a raccogliere le statistiche del traffico di rete (dove gira systemd o OpenRC);
 - 🏠 fa in modo che ogni nuova shell abbia la variabile `HOME` impostata (vedi [Note sugli ambienti](#-note-sugli-ambienti));
@@ -338,6 +340,9 @@ Alla fine stampa un riepilogo con la durata di ogni fase.
 
 | Comando | Cosa fa |
 |---------|---------|
+| `sandbox-menu` | **Parti da qui**: menu dei programmi guidati, che spiegano quello che fanno |
+| `sandbox-internet` | Controlla la connessione un passo alla volta e dice dov'è il problema |
+| `sandbox-host <host> [porta]` | Spiega perché un host o un servizio non è raggiungibile |
 | `sandbox-info` | Riepilogo del sistema: ambiente, OS, risorse, rete |
 | `speedtest-menu` | Speedtest interattivo: scegli città e server dai menu |
 | `speedtest-milan` | Server di Milano, pronti per il test (un comando per ogni città principale) |
@@ -518,12 +523,13 @@ Ogni modifica al repository fa partire questi [test automatici](https://github.c
 | Installazione su ogni versione | Un'installazione completa da zero in un container di Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 44/45, Arch Linux e Alpine 3.24/3.25. Fallisce se un pacchetto viene saltato, se un passo fallisce o se manca un comando mostrato nella [Guida agli strumenti](docs/TOOLS.it.md) |
 | Checksum di Ookla | Gli archivi sul sito di Ookla corrispondono ancora ai checksum scritti nello script |
 | speedtest-menu | Il menu legge correttamente risultati ed errori, con un client simulato |
-| Test di velocità reale | Un test vero con `speedtest-menu`, più un controllo dei server di riferimento della guida. È solo informativo: dipende dai server di Ookla, quindi non blocca mai una modifica |
+| Programmi guidati | `sandbox-internet`, `sandbox-host`, `sandbox-dns` e gli altri danno il verdetto giusto in situazioni simulate: linea sana, DNS rotto, linea giù, perdita di pacchetti, porta chiusa o filtrata |
+| Test di velocità reale | Un test vero con `speedtest-menu`, i programmi guidati sulla rete reale, più un controllo dei server di riferimento della guida. È solo informativo: dipende dai server di Ookla, quindi non blocca mai una modifica |
 
 Per lanciarli da te servono `shellcheck`, `jq` e Docker:
 
 ```bash
-shellcheck setup-sandbox.sh tests/*.sh && tests/speedtest-menu.sh
+shellcheck setup-sandbox.sh tests/*.sh && tests/speedtest-menu.sh && tests/sandbox-menu.sh
 ```
 
 ```bash

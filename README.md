@@ -49,6 +49,7 @@ You create the machine or container however you like: the script only takes care
 
 - 🚀 **One command and you're done**: download and run it straight from the system's shell.
 - 🌍 **Runs anywhere**: VM, LXC container, WSL, Docker or bare metal, on Debian, Ubuntu, Fedora, Arch Linux and Alpine Linux; distribution and environment are detected automatically.
+- 🧭 **Guided programs**: `sandbox-menu` and its commands do the common jobs step by step (is the connection healthy? why can't I reach that host? how fast is the NAS?), showing every command they run and explaining the result, in English or Italian. No need to know the tools first.
 - 🧩 **Modular**: packages are split into groups; install only the ones you need.
 - 🛡️ **Forgiving**: if a package doesn't exist in your distribution or release, it is skipped with a warning and the installation carries on.
 - 🔏 **Verified download**: the Ookla archive is installed only if its SHA-256 checksum matches the one in the script.
@@ -255,6 +256,7 @@ Besides the packages, the script:
 - 📶 installs the **official Ookla Speedtest client** as `speedtest-ookla`, in `/usr/local/bin`. The different name avoids a clash with the distribution's `speedtest-cli`, so you get both;
 - 🎛️ adds **`speedtest-menu`**, an interactive speed test: choose area, city and server from menus, without typing, like on the website. Each main city also has its own command, e.g. `speedtest-milan`, `speedtest-frankfurt`, `speedtest-new-york`;
 - 🔎 adds the **`speedtest-find`** command, which searches Speedtest servers in any city or country, e.g. `speedtest-find Frankfurt`;
+- 🧭 adds the **guided programs**: `sandbox-menu` and the commands `sandbox-internet`, `sandbox-host`, `sandbox-dns`, `sandbox-web`, `sandbox-lan`, `sandbox-nas`, `sandbox-disk` and `sandbox-traffic`. They use the installed tools for you, show each command and explain the result (see the [Tools guide](docs/TOOLS.md#-guided-programs));
 - 🧾 adds the **`sandbox-info`** command, which summarises the environment (VM, container, WSL or physical machine), OS, resources, IP addresses, gateway and DNS;
 - 📊 starts **vnStat**, which begins collecting network traffic statistics (where systemd or OpenRC is running);
 - 🏠 makes sure every new shell has the `HOME` variable set (see [Environment notes](#-environment-notes));
@@ -338,6 +340,9 @@ When it finishes, it prints a summary with the duration of each step.
 
 | Command | What it does |
 |---------|--------------|
+| `sandbox-menu` | **Start here**: menu of the guided programs, which explain what they do |
+| `sandbox-internet` | Checks the connection step by step and says where the problem is |
+| `sandbox-host <host> [port]` | Explains why a host or a service cannot be reached |
 | `sandbox-info` | System overview: environment, OS, resources, network |
 | `speedtest-menu` | Interactive speed test: pick city and server from menus |
 | `speedtest-milan` | Servers in Milan, ready to test (one command per main city) |
@@ -518,12 +523,13 @@ Every change to the repository runs these [automatic tests](https://github.com/K
 | Install on each release | A full installation from scratch in a container of Debian 12/13, Ubuntu 22.04/24.04/26.04, Fedora 44/45, Arch Linux and Alpine 3.24/3.25. It fails if a package is skipped, a step fails or a command shown in the [Tools guide](docs/TOOLS.md) is missing |
 | Ookla checksums | The archives on Ookla's site still match the checksums written in the script |
 | speedtest-menu | The menu reads results and errors correctly, with a simulated client |
-| Real speed test | One real test through `speedtest-menu`, plus a check of the guide's reference servers. Informational: it depends on Ookla's servers, so it never blocks a change |
+| Guided programs | `sandbox-internet`, `sandbox-host`, `sandbox-dns` and the others give the right verdict in simulated situations: healthy line, broken DNS, line down, packet loss, closed or filtered port |
+| Real speed test | One real test through `speedtest-menu`, the guided programs against the real network, plus a check of the guide's reference servers. Informational: it depends on Ookla's servers, so it never blocks a change |
 
 To run them yourself you need `shellcheck`, `jq` and Docker:
 
 ```bash
-shellcheck setup-sandbox.sh tests/*.sh && tests/speedtest-menu.sh
+shellcheck setup-sandbox.sh tests/*.sh && tests/speedtest-menu.sh && tests/sandbox-menu.sh
 ```
 
 ```bash

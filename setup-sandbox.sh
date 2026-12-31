@@ -24,7 +24,7 @@ fi
 
 set -Eeuo pipefail
 
-SCRIPT_VERSION="1.8.0"
+SCRIPT_VERSION="1.9.0"
 LOG_FILE="/var/log/setup-sandbox.log"
 OOKLA_VERSIONS=("1.3.0" "1.2.0")   # preferred first, the next one is the fallback
 # SHA-256 of the official archives, "<version>:<architecture>". The archive is
@@ -1096,10 +1096,767 @@ echo "IPv4:       $(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2
 echo "Gateway:    $(ip route show default 2>/dev/null | awk '{print $3; exit}')"
 echo "DNS:        $dns"
 echo
-echo "Try: speedtest-menu | speedtest-find <city> | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
+echo "Try: sandbox-menu (guided programs) | speedtest-menu | speedtest-find <city> | mtr 1.1.1.1 | iperf3 -c <server> | nmap -sn <subnet>"
 EOF
 chmod 0755 /usr/local/bin/sandbox-info
 ok "Helper command 'sandbox-info' installed."
+
+# Guided programs: one script, started under several names. Each program does
+# a common job with the tools of the sandbox, shows every command it runs and
+# explains the result, in English or Italian. Re-running the setup updates it.
+info "Installing the guided programs ('sandbox-menu')..."
+cat >/usr/local/bin/sandbox-menu <<'SANDBOX_MENU_EOF'
+#!/usr/bin/env bash
+# sandbox-menu - guided programs for the tools of this sandbox.
+# Each one does a common job step by step: it says in plain words what it is
+# about to check, shows the exact command it runs, and explains the result.
+# Installed by setup-sandbox.sh (Linux Sandbox).
+#
+#   sandbox-menu                 menu with all the guided programs
+#   sandbox-internet             is the internet connection healthy?
+#   sandbox-host <host> [port]   why can't I reach this host or service?
+#   sandbox-dns [name]           does name resolution work, and how fast?
+#   sandbox-web [url]            does a website answer? timings and certificate
+#   sandbox-lan                  which devices are on my network?
+#   sandbox-nas [host] [folder]  is the NAS reachable, and how fast is it?
+#   sandbox-disk [folder]        disks, their health and their speed
+#   sandbox-traffic              who is using the network?
+#
+# Options (before the arguments):
+#   -y, --yes        do not ask before the longer or heavier steps
+#   -n, --dry-run    show the commands without running them
+#   --lang en|it     language (default: saved choice, then the system's)
+set -uo pipefail
+
+[ -n "${HOME:-}" ] || { HOME="$(getent passwd "$(id -u)" | cut -d: -f6)"; HOME="${HOME:-/root}"; export HOME; }
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/sandbox-menu"
+GUIDE="https://github.com/KonjikiNoYami1991/Sandbox/blob/main/docs/TOOLS.md"
+
+# --------------------------------------------------------------------------
+# Language: t "English" "Italiano"
+# --------------------------------------------------------------------------
+UI_LANG="${SANDBOX_LANG:-}"
+[ -n "$UI_LANG" ] || UI_LANG="$(cat "$CONF_DIR/lang" 2>/dev/null || true)"
+[ -n "$UI_LANG" ] || UI_LANG="${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}"
+set_lang() { case "$1" in it*|IT*) UI_LANG=it ;; *) UI_LANG=en ;; esac; }
+set_lang "$UI_LANG"
+t() { if [ "$UI_LANG" = it ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
+# --------------------------------------------------------------------------
+# Output
+# --------------------------------------------------------------------------
+if [ -t 1 ]; then
+  B=$'\e[1m'; D=$'\e[2m'; R=$'\e[31m'; G=$'\e[32m'; Y=$'\e[33m'; C=$'\e[36m'; N=$'\e[0m'
+else
+  B=""; D=""; R=""; G=""; Y=""; C=""; N=""
+fi
+ASSUME_YES=0
+DRY_RUN=0
+STEP=0
+USED=()        # commands that were run, for the final recap
+FINDINGS=()    # verdicts, for the final recap
+OUT=""         # output of the last command
+RC=0           # exit code of the last command
+
+title()   { echo; echo "${B}${C}=== $* ===${N}"; }
+step()    { STEP=$((STEP + 1)); echo; echo "${B}[$STEP] $*${N}"; }
+say()     { echo "    $*"; }
+good()    { echo "    ${G}[ OK ]${N} $*"; FINDINGS+=("[ OK ] $*"); }
+warn()    { echo "    ${Y}[ !! ]${N} $*"; FINDINGS+=("[ !! ] $*"); }
+bad()     { echo "    ${R}[FAIL]${N} $*"; FINDINGS+=("[FAIL] $*"); }
+hint()    { echo "    ${D}-> $*${N}"; }
+
+# have <command> [group]: is the tool installed? Says how to get it if not
+have() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  say "${Y}$(t "'$1' is not installed" "'$1' non è installato")${N}${2:+ $(t "(group '$2' of setup-sandbox.sh)" "(gruppo '$2' di setup-sandbox.sh)")}"
+  return 1
+}
+
+# show_cmd <command...>: the command as you would type it (quotes only where needed)
+show_cmd() {
+  local a out=""
+  for a in "$@"; do
+    if [[ "$a" =~ ^[A-Za-z0-9_./:=@%+,-]+$ ]]; then out+="$a "
+    else out+="'${a//\'/\'\\\'\'}' "; fi
+  done
+  printf '%s' "${out% }"
+}
+
+# run <command...>: show the command, run it, keep output and exit code.
+# The output is shown indented. With --dry-run nothing is run.
+run() {
+  local shown
+  shown="$(show_cmd "$@")"
+  echo "    ${D}\$${N} ${B}$shown${N}"
+  USED+=("$shown")
+  OUT=""; RC=0
+  if [ "$DRY_RUN" -eq 1 ]; then echo "      ${D}$(t "(dry run: not executed)" "(prova a vuoto: non eseguito)")${N}"; return 0; fi
+  OUT="$("$@" 2>&1)" || RC=$?
+  local line
+  [ -z "$OUT" ] || while IFS= read -r line; do echo "      $line"; done <<<"$OUT"
+  return 0
+}
+
+# run_live <command...>: same, for interactive or long programs (no capture)
+run_live() {
+  local shown
+  shown="$(show_cmd "$@")"
+  echo "    ${D}\$${N} ${B}$shown${N}"
+  USED+=("$shown")
+  RC=0
+  [ "$DRY_RUN" -eq 1 ] && { echo "      ${D}$(t "(dry run: not executed)" "(prova a vuoto: non eseguito)")${N}"; return 0; }
+  "$@" || RC=$?
+  return 0
+}
+
+# ask "question" [default] -> answer on stdout
+ask() {
+  local a=""
+  if [ "$ASSUME_YES" -eq 1 ] || [ -z "${SANDBOX_MENU_STDIN:-}" ]; then echo "${2:-}"; return 0; fi
+  printf '    %s%s: ' "$1" "${2:+ [$2]}" >&2
+  read -r a || a=""
+  echo "${a:-${2:-}}"
+}
+
+# confirm "question" -> yes by default with -y
+confirm() {
+  local a=""
+  [ "$ASSUME_YES" -eq 1 ] && return 0
+  [ -n "${SANDBOX_MENU_STDIN:-}" ] || return 1
+  printf '    %s %s ' "$1" "$(t "[y/N]" "[s/N]")" >&2
+  read -r a || a=""
+  [[ "$a" =~ ^[YySs]$ ]]
+}
+
+recap() {
+  local f c
+  echo
+  echo "${B}$(t "Summary" "Riepilogo")${N}"
+  if [ ${#FINDINGS[@]} -eq 0 ]; then say "$(t "Nothing to report." "Niente da segnalare.")"; fi
+  for f in "${FINDINGS[@]}"; do
+    case "$f" in "[ OK ]"*) c="$G" ;; "[ !! ]"*) c="$Y" ;; *) c="$R" ;; esac
+    echo "    ${c}${f:0:6}${N}${f:6}"
+  done
+  if [ ${#USED[@]} -gt 0 ]; then
+    echo
+    echo "${B}$(t "Commands used (you can run them again by hand)" "Comandi usati (puoi rilanciarli a mano)")${N}"
+    for c in "${USED[@]}"; do echo "    $c"; done
+    echo "    ${D}$(t "More in the tools guide:" "Altro nella guida agli strumenti:") $(t "$GUIDE" "${GUIDE%.md}.it.md")${N}"
+  fi
+}
+
+# --------------------------------------------------------------------------
+# Small helpers on the network
+# --------------------------------------------------------------------------
+default_gw()    { ip route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "via") {print $(i + 1); exit}}'; }
+default_dev()   { ip route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}'; }
+# "192.168.1.5/24" of the interface of the default route
+local_cidr()    { ip -4 -o addr show dev "$1" scope global 2>/dev/null | awk '{print $4; exit}'; }
+ping_loss()     { grep -oE '[0-9.]+% packet loss' <<<"$1" | head -n 1 | sed 's/%.*//'; }
+ping_avg()      { awk -F'/' '/min\/avg\/max/ {print $5; exit}' <<<"$1"; }
+is_int()        { [[ "$1" =~ ^[0-9]+$ ]]; }
+# float_gt A B: is A greater than B?
+float_gt()      { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 > b + 0) }'; }
+
+# check_ping <target> <label> <slow-ms>: ping 5 times and judge. Returns 0 if it answers
+check_ping() {
+  local target="$1" label="$2" slow="$3" loss avg
+  have ping network || return 2
+  run ping -c 5 -W 2 "$target"
+  [ "$DRY_RUN" -eq 1 ] && return 0
+  if grep -qiE 'not permitted|permission denied' <<<"$OUT"; then
+    warn "$(t "ping is not allowed here (a container without the NET_RAW capability): this check is skipped." "qui ping non è permesso (container senza la capability NET_RAW): controllo saltato.")"
+    return 2
+  fi
+  loss="$(ping_loss "$OUT")"; avg="$(ping_avg "$OUT")"
+  if [ -z "$loss" ] || float_gt "$loss" 99; then
+    bad "$label: $(t "no answer" "nessuna risposta")."
+    return 1
+  fi
+  if float_gt "$loss" 0; then
+    warn "$label: $(t "answers, but $loss% of the packets are lost" "risponde, ma il $loss% dei pacchetti va perso") (${avg:-?} ms)."
+  elif [ -n "$avg" ] && float_gt "$avg" "$slow"; then
+    warn "$label: $(t "answers, but slowly" "risponde, ma lentamente") ($avg ms, $(t "expected under" "attesi meno di") $slow ms)."
+  else
+    good "$label: $(t "answers, no loss" "risponde, nessuna perdita") (${avg:-?} ms)."
+  fi
+  return 0
+}
+
+# check_port <host> <port>: sets PORT_STATE to open|refused|filtered
+PORT_STATE=""
+check_port() {
+  PORT_STATE=""
+  have nc network || return 2
+  run nc -z -v -w 3 "$1" "$2"
+  [ "$DRY_RUN" -eq 1 ] && return 0
+  if [ "$RC" -eq 0 ]; then PORT_STATE=open
+  elif grep -qi refused <<<"$OUT"; then PORT_STATE=refused
+  else PORT_STATE=filtered; fi
+}
+
+# --------------------------------------------------------------------------
+# sandbox-internet
+# --------------------------------------------------------------------------
+do_internet() {
+  title "$(t "Is the internet connection healthy?" "La connessione a internet è sana?")"
+  say "$(t "Five checks, from the nearest thing (your router) to the farthest (a website)." "Cinque controlli, dalla cosa più vicina (il tuo router) alla più lontana (un sito web).")"
+  say "$(t "The first one that fails tells you where the problem is." "Il primo che fallisce ti dice dov'è il problema.")"
+  local gw dev lan_ok=0 net_ok=0 dns_ok=0 answer loss
+
+  step "$(t "Which way out do I use? (default route)" "Da dove esco? (rotta predefinita)")"
+  say "$(t "The default route says to which device (the gateway, usually your router) the traffic for the internet is sent." "La rotta predefinita dice a quale dispositivo (il gateway, di solito il tuo router) viene mandato il traffico per internet.")"
+  run ip route show default
+  gw="$(default_gw)"; dev="$(default_dev)"
+  if [ "$DRY_RUN" -eq 1 ]; then gw="${gw:-192.168.1.1}"
+  elif [ -z "$gw" ]; then
+    bad "$(t "There is no default route: this system does not know how to reach the internet." "Non c'è una rotta predefinita: questo sistema non sa come raggiungere internet.")"
+    hint "$(t "Check the network configuration (address, gateway) of this VM or container." "Controlla la configurazione di rete (indirizzo, gateway) di questa VM o container.")"
+    recap; return 1
+  else
+    good "$(t "Gateway" "Gateway") $gw $(t "through the interface" "attraverso l'interfaccia") ${dev:-?}."
+  fi
+
+  step "$(t "Does the gateway answer? (local network)" "Il gateway risponde? (rete locale)")"
+  say "$(t "ping sends 5 small packets and measures how long the answers take. On a local network: under 5 ms, no loss." "ping manda 5 piccoli pacchetti e misura quanto ci mettono le risposte. In rete locale: sotto i 5 ms, nessuna perdita.")"
+  check_ping "$gw" "$(t "Gateway" "Gateway") $gw" 20; case $? in 0) lan_ok=1 ;; 2) lan_ok=2 ;; esac
+  [ "$lan_ok" -eq 0 ] && hint "$(t "Some routers ignore ping on purpose: if the next step works, this is not a problem." "Alcuni router ignorano il ping di proposito: se il prossimo passo funziona, non è un problema.")"
+
+  step "$(t "Does the internet answer? (by address, without DNS)" "Internet risponde? (per indirizzo, senza DNS)")"
+  say "$(t "1.1.1.1 is a public server that is always on. Reaching it by number shows whether the line works, leaving names aside." "1.1.1.1 è un server pubblico sempre acceso. Raggiungerlo per numero mostra se la linea funziona, lasciando da parte i nomi.")"
+  check_ping 1.1.1.1 "Internet (1.1.1.1)" 80; case $? in 0) net_ok=1 ;; 2) net_ok=2 ;; esac
+  if [ "$net_ok" -eq 0 ]; then
+    if [ "$lan_ok" -eq 1 ]; then
+      hint "$(t "The local network works but the internet does not answer: the problem is the router's connection or the provider." "La rete locale funziona ma internet non risponde: il problema è il collegamento del router o l'operatore.")"
+    else
+      hint "$(t "Neither the gateway nor the internet answer: look at this system's network, the cable or the Wi-Fi first." "Non rispondono né il gateway né internet: guarda prima la rete di questo sistema, il cavo o il Wi-Fi.")"
+    fi
+  fi
+
+  step "$(t "Do names work? (DNS)" "I nomi funzionano? (DNS)")"
+  say "$(t "DNS turns a name like example.com into an address. If it is broken, 'the internet does not work' even with a perfect line." "Il DNS trasforma un nome come example.com in un indirizzo. Se è rotto, 'internet non va' anche con una linea perfetta.")"
+  if have dig network; then
+    run dig +short +time=3 +tries=1 example.com
+    answer="$(grep -E '^[0-9a-fA-F.:]+$' <<<"$OUT" | head -n 1)"
+    if [ "$DRY_RUN" -eq 1 ]; then :
+    elif [ -n "$answer" ]; then
+      good "$(t "The system's DNS answers" "Il DNS del sistema risponde") (example.com = $answer)."; dns_ok=1
+    else
+      bad "$(t "The system's DNS does not answer." "Il DNS del sistema non risponde.")"
+      say "$(t "Let's ask a public DNS server directly, to see whether the problem is only your DNS." "Chiediamo direttamente a un DNS pubblico, per capire se il problema è solo il tuo DNS.")"
+      run dig +short +time=3 +tries=1 @1.1.1.1 example.com
+      if grep -qE '^[0-9a-fA-F.:]+$' <<<"$OUT"; then
+        hint "$(t "A public DNS works: the fault is the DNS server set on this system (see /etc/resolv.conf). Try 'sandbox-dns' for details." "Un DNS pubblico funziona: il guasto è il server DNS impostato su questo sistema (vedi /etc/resolv.conf). Prova 'sandbox-dns' per i dettagli.")"
+      else
+        hint "$(t "Not even a public DNS answers: DNS traffic is blocked, or the internet is down (see the step above)." "Non risponde nemmeno un DNS pubblico: il traffico DNS è bloccato, oppure internet è giù (vedi il passo sopra).")"
+      fi
+    fi
+  fi
+
+  step "$(t "Does a website open? (HTTPS)" "Un sito si apre? (HTTPS)")"
+  say "$(t "The last link: a real request to a website. The numbers are the seconds spent in each phase." "L'ultimo anello: una richiesta vera a un sito. I numeri sono i secondi spesi in ogni fase.")"
+  if have curl web; then
+    run curl -sS -o /dev/null -m 15 -w 'http %{http_code} | dns %{time_namelookup}s | connect %{time_connect}s | tls %{time_appconnect}s | total %{time_total}s\n' https://example.com
+    if [ "$DRY_RUN" -eq 1 ]; then :
+    elif [ "$RC" -eq 0 ] && grep -q '^http [23]' <<<"$OUT"; then
+      good "$(t "The website answers." "Il sito risponde.")"
+    else
+      bad "$(t "The website does not open" "Il sito non si apre") (curl: $RC)."
+      [ "$dns_ok" -eq 1 ] && [ "$net_ok" -eq 1 ] && hint "$(t "Line and DNS work, so something blocks web traffic: a firewall or a proxy." "Linea e DNS funzionano, quindi qualcosa blocca il traffico web: un firewall o un proxy.")"
+    fi
+  fi
+
+  if [ "$net_ok" -eq 1 ] && command -v mtr >/dev/null 2>&1 && confirm "$(t "Check the quality of the whole path too? (about 15 seconds)" "Controllo anche la qualità di tutto il percorso? (circa 15 secondi)")"; then
+    step "$(t "Where do packets get lost along the way? (path)" "Dove si perdono i pacchetti lungo la strada? (percorso)")"
+    say "$(t "mtr lists every router between you and the destination, with the loss at each one." "mtr elenca ogni router tra te e la destinazione, con la perdita su ciascuno.")"
+    say "$(t "Only the loss on the LAST line matters: loss on a middle line that then disappears is a router that answers lazily, not a fault." "Conta solo la perdita sull'ULTIMA riga: una perdita a metà che poi sparisce è un router che risponde svogliato, non un guasto.")"
+    run mtr -r -w -n -c 10 1.1.1.1
+    loss="$(awk '/^ *[0-9]+\./ {l = $3} END {sub(/%/, "", l); print l}' <<<"$OUT")"
+    if [ "$DRY_RUN" -eq 1 ]; then :
+    elif [ -z "$loss" ]; then warn "$(t "mtr gave no result (it may not be allowed in this container)." "mtr non ha dato risultati (potrebbe non essere permesso in questo container).")"
+    elif float_gt "$loss" 0; then warn "$(t "Loss up to the destination" "Perdita fino alla destinazione"): $loss%."
+    else good "$(t "No loss up to the destination." "Nessuna perdita fino alla destinazione.")"; fi
+  fi
+
+  recap
+  echo
+  say "$(t "To measure the speed of the line: speedtest-menu" "Per misurare la velocità della linea: speedtest-menu")"
+}
+
+# --------------------------------------------------------------------------
+# sandbox-host
+# --------------------------------------------------------------------------
+do_host() {
+  local host="${1:-}" port="${2:-}" addr alive=0 route
+  title "$(t "Why can't I reach this host or service?" "Perché non raggiungo questo host o servizio?")"
+  [ -n "$host" ] || host="$(ask "$(t "Name or address of the host" "Nome o indirizzo dell'host")")"
+  [ -n "$host" ] || { say "$(t "A host is needed, e.g.: sandbox-host 192.168.1.10 443" "Serve un host, es.: sandbox-host 192.168.1.10 443")"; return 1; }
+  [ -n "$port" ] || port="$(ask "$(t "Port of the service (e.g. 22 ssh, 80 http, 443 https, 445 shares; empty = look for open ports)" "Porta del servizio (es. 22 ssh, 80 http, 443 https, 445 condivisioni; vuoto = cerco le porte aperte)")")"
+  if [ -n "$port" ] && { ! is_int "$port" || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; }; then
+    say "$(t "The port must be a number from 1 to 65535." "La porta deve essere un numero da 1 a 65535.")"; return 1
+  fi
+
+  step "$(t "Does the name have an address?" "Il nome ha un indirizzo?")"
+  say "$(t "If you typed a name, it must first be turned into an address." "Se hai scritto un nome, prima va trasformato in un indirizzo.")"
+  run getent ahosts "$host"
+  addr="$(awk 'NR == 1 {print $1}' <<<"$OUT")"
+  if [ "$DRY_RUN" -eq 1 ]; then addr="$host"
+  elif [ -z "$addr" ]; then
+    bad "$(t "The name '$host' does not resolve: wrong name, or a DNS problem (try 'sandbox-dns $host')." "Il nome '$host' non si risolve: nome sbagliato, oppure un problema di DNS (prova 'sandbox-dns $host').")"
+    recap; return 1
+  else good "$host = $addr"; fi
+
+  step "$(t "Which road leads there?" "Quale strada porta lì?")"
+  say "$(t "'via' means the traffic passes through a router; without it, the host is on your own local network." "'via' vuol dire che il traffico passa da un router; senza, l'host è nella tua stessa rete locale.")"
+  run ip route get "$addr"
+  route="$OUT"
+
+  step "$(t "Is the host on? (ping)" "L'host è acceso? (ping)")"
+  check_ping "$addr" "$host" 150 && alive=1
+  if [ "$alive" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+    hint "$(t "No answer does not prove it is off: many hosts and firewalls ignore ping. The next steps tell more." "Nessuna risposta non prova che sia spento: molti host e firewall ignorano il ping. I prossimi passi dicono di più.")"
+    if ! grep -q ' via ' <<<"$route" && command -v arping >/dev/null 2>&1; then
+      say "$(t "It is on your local network, so let's ask at a lower level (ARP), which no firewall on the host can hide." "È nella tua rete locale, quindi chiediamo a un livello più basso (ARP), che nessun firewall sull'host può nascondere.")"
+      run arping -c 3 -w 4 -I "$(awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' <<<"$route")" "$addr"
+      if grep -qiE 'reply from|bytes from' <<<"$OUT"; then
+        good "$(t "The host is on (it answers ARP) but ignores ping: a firewall on the host." "L'host è acceso (risponde ad ARP) ma ignora il ping: un firewall sull'host.")"; alive=1
+      else
+        bad "$(t "No ARP answer either: the host is off, disconnected, or on another network/VLAN." "Nessuna risposta nemmeno ad ARP: l'host è spento, scollegato, o in un'altra rete/VLAN.")"
+      fi
+    fi
+  fi
+
+  if [ -n "$port" ]; then
+    step "$(t "Is the port $port open? (the service)" "La porta $port è aperta? (il servizio)")"
+    say "$(t "A host can be on while the service is not: here we try to open a connection to that port." "Un host può essere acceso e il servizio no: qui proviamo ad aprire una connessione su quella porta.")"
+    check_port "$addr" "$port"
+    case "$PORT_STATE" in
+      open)     good "$(t "Port $port is open: the service accepts connections." "La porta $port è aperta: il servizio accetta connessioni.")"
+                hint "$(t "If the program still fails, the problem is above the network: login, certificate, configuration." "Se il programma fallisce lo stesso, il problema è sopra la rete: accesso, certificato, configurazione.")" ;;
+      refused)  bad "$(t "Port $port refuses the connection: the host is on, but no service listens on that port (stopped, or on another port)." "La porta $port rifiuta la connessione: l'host è acceso, ma nessun servizio ascolta su quella porta (fermo, o su un'altra porta).")" ;;
+      filtered) bad "$(t "Port $port does not answer (timeout): a firewall drops the packets, or the host is unreachable." "La porta $port non risponde (timeout): un firewall scarta i pacchetti, oppure l'host è irraggiungibile.")" ;;
+    esac
+  elif have nmap network; then
+    step "$(t "Which common services answer?" "Quali servizi comuni rispondono?")"
+    say "$(t "nmap tries the 20 most used ports (web, ssh, shares, mail...). 'open' = a service answers; 'closed' = nobody listens; 'filtered' = a firewall hides it." "nmap prova le 20 porte più usate (web, ssh, condivisioni, posta...). 'open' = un servizio risponde; 'closed' = nessuno ascolta; 'filtered' = un firewall la nasconde.")"
+    run nmap -Pn -n --top-ports 20 "$addr"
+    if [ "$DRY_RUN" -eq 1 ]; then :
+    elif grep -qE '^[0-9]+/tcp +open' <<<"$OUT"; then
+      good "$(t "Open ports:" "Porte aperte:") $(awk '/^[0-9]+\/tcp +open/ {printf "%s(%s) ", $1, $3}' <<<"$OUT")"; alive=1
+    else
+      warn "$(t "None of the 20 most common ports is open." "Nessuna delle 20 porte più comuni è aperta.")"
+    fi
+  fi
+
+  if [ "$DRY_RUN" -eq 0 ] && grep -q ' via ' <<<"$route" && { [ "$alive" -eq 0 ] || [ "$PORT_STATE" = filtered ]; } && have traceroute network; then
+    step "$(t "Where do the packets stop? (path)" "Dove si fermano i pacchetti? (percorso)")"
+    say "$(t "Each line is a router on the way. Lines of '*' to the end show where the traffic is stopped." "Ogni riga è un router lungo la strada. Righe di '*' fino alla fine mostrano dove il traffico viene fermato.")"
+    if [ -n "$port" ]; then run traceroute -n -w 2 -q 1 -m 15 -T -p "$port" "$addr"
+    else run traceroute -n -w 2 -q 1 -m 15 "$addr"; fi
+  fi
+  recap
+}
+
+# --------------------------------------------------------------------------
+# sandbox-dns
+# --------------------------------------------------------------------------
+do_dns() {
+  local name="${1:-}" server label ms answer first="" differ=0 sys_ok=0
+  title "$(t "Does name resolution (DNS) work, and how fast?" "La risoluzione dei nomi (DNS) funziona, e quanto è veloce?")"
+  have dig network || return 1
+  [ -n "$name" ] || name="$(ask "$(t "Name to look up" "Nome da cercare")" example.com)"
+
+  step "$(t "Which DNS servers does this system use?" "Quali server DNS usa questo sistema?")"
+  say "$(t "They are listed in /etc/resolv.conf. 127.0.0.53 means a local helper (systemd-resolved) that forwards to the real ones." "Sono elencati in /etc/resolv.conf. 127.0.0.53 indica un aiutante locale (systemd-resolved) che inoltra a quelli veri.")"
+  run grep -E '^(nameserver|search)' /etc/resolv.conf
+
+  step "$(t "The same question to your DNS and to three public ones" "La stessa domanda al tuo DNS e a tre pubblici")"
+  say "$(t "'Query time' is how long the answer took: under 50 ms is good. A repeated question is faster because the answer is remembered (cache)." "'Query time' è quanto ci ha messo la risposta: sotto i 50 ms va bene. Una domanda ripetuta è più veloce perché la risposta viene ricordata (cache).")"
+  for server in system 1.1.1.1 8.8.8.8 9.9.9.9; do
+    if [ "$server" = system ]; then label="$(t "Your DNS" "Il tuo DNS")"; run dig +time=3 +tries=1 +noall +answer +stats "$name"
+    else label="DNS $server"; run dig +time=3 +tries=1 +noall +answer +stats "@$server" "$name"; fi
+    [ "$DRY_RUN" -eq 1 ] && continue
+    ms="$(awk '/Query time:/ {print $4}' <<<"$OUT")"
+    answer="$(awk '$4 == "A" || $4 == "AAAA" {print $5}' <<<"$OUT" | sort | tr '\n' ' ')"
+    if [ -z "$answer" ]; then
+      if [ -n "$ms" ]; then warn "$label: $(t "answers, but has no address for '$name'" "risponde, ma non ha un indirizzo per '$name'") (${ms} ms)."
+      else bad "$label: $(t "no answer" "nessuna risposta")."; fi
+      continue
+    fi
+    [ "$server" = system ] && sys_ok=1
+    if [ -n "$ms" ] && [ "$ms" -gt 200 ]; then warn "$label: ${answer}($ms ms, $(t "slow" "lento"))"
+    else good "$label: ${answer}(${ms:-?} ms)"; fi
+    if [ -z "$first" ]; then first="$answer"; elif [ "$answer" != "$first" ]; then differ=1; fi
+  done
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if [ "$sys_ok" -eq 0 ] && [ -n "$first" ]; then
+      hint "$(t "The public DNS servers work and yours does not: change the DNS server of this system, or check the one on your router." "I DNS pubblici funzionano e il tuo no: cambia il server DNS di questo sistema, o controlla quello del router.")"
+    elif [ -z "$first" ]; then
+      hint "$(t "Nobody has an address for this name: check the spelling, or the name does not exist." "Nessuno ha un indirizzo per questo nome: controlla come è scritto, oppure il nome non esiste.")"
+    fi
+    [ "$differ" -eq 1 ] && hint "$(t "The servers give different addresses. It is normal for big sites (they answer with the nearest server); for your own names it means a record not yet updated everywhere, or a local override." "I server danno indirizzi diversi. È normale per i grandi siti (rispondono con il server più vicino); per i tuoi nomi indica un record non ancora aggiornato ovunque, o una regola locale.")"
+  fi
+  recap
+}
+
+# --------------------------------------------------------------------------
+# sandbox-web
+# --------------------------------------------------------------------------
+do_web() {
+  local url="${1:-}" hostport host port code end days
+  title "$(t "Does a website answer? Timings and certificate" "Un sito risponde? Tempi e certificato")"
+  have curl web || return 1
+  [ -n "$url" ] || url="$(ask "$(t "Address of the site" "Indirizzo del sito")" https://example.com)"
+  [[ "$url" == *://* ]] || url="https://$url"
+
+  step "$(t "Request and time of each phase" "Richiesta e tempo di ogni fase")"
+  say "$(t "dns = finding the address; connect = reaching the server; tls = setting up encryption; first byte = the server thinking; total = everything." "dns = trovare l'indirizzo; connect = raggiungere il server; tls = preparare la cifratura; first byte = il server che ragiona; total = tutto.")"
+  say "$(t "The phase with the biggest jump is where the time goes." "La fase con il salto più grande è dove va il tempo.")"
+  run curl -sS -o /dev/null -L -m 20 -w 'http %{http_code} | dns %{time_namelookup}s | connect %{time_connect}s | tls %{time_appconnect}s | first byte %{time_starttransfer}s | total %{time_total}s | %{size_download} bytes\n' "$url"
+  code="$(sed -n 's/^http \([0-9]*\).*/\1/p' <<<"$OUT" | tail -n 1)"
+  if [ "$DRY_RUN" -eq 1 ]; then :
+  elif [ "$RC" -ne 0 ]; then
+    bad "$(t "No answer" "Nessuna risposta") (curl: $RC)."
+    case "$RC" in
+      6)  hint "$(t "The name does not resolve: a DNS problem or a wrong address." "Il nome non si risolve: problema di DNS o indirizzo sbagliato.")" ;;
+      7)  hint "$(t "Connection refused or unreachable: the server is down or the port is closed (try 'sandbox-host')." "Connessione rifiutata o irraggiungibile: il server è giù o la porta è chiusa (prova 'sandbox-host').")" ;;
+      28) hint "$(t "Timeout: the server is too slow or a firewall drops the traffic." "Timeout: il server è troppo lento o un firewall scarta il traffico.")" ;;
+      35|60) hint "$(t "Encryption or certificate problem: see the next step." "Problema di cifratura o di certificato: vedi il prossimo passo.")" ;;
+    esac
+  else
+    case "$code" in
+      2*) good "$(t "The site answers" "Il sito risponde") (HTTP $code)." ;;
+      4*) warn "HTTP $code: $(t "the server answers, but refuses this page (not found, or access denied)." "il server risponde, ma rifiuta questa pagina (non trovata, o accesso negato).")" ;;
+      5*) bad "HTTP $code: $(t "the server answers with an internal error: the fault is on the server, not on your network." "il server risponde con un errore interno: il guasto è sul server, non sulla tua rete.")" ;;
+      *)  warn "HTTP ${code:-?}" ;;
+    esac
+  fi
+
+  if [[ "$url" == https://* ]] && have openssl web; then
+    hostport="${url#https://}"; hostport="${hostport%%/*}"; hostport="${hostport##*@}"
+    host="${hostport%%:*}"; port=443; [[ "$hostport" == *:* ]] && port="${hostport##*:}"
+    step "$(t "Is the certificate valid, and until when?" "Il certificato è valido, e fino a quando?")"
+    say "$(t "The certificate proves the site is who it claims to be. When it expires, browsers show a warning." "Il certificato prova che il sito è chi dice di essere. Quando scade, i browser mostrano un avviso.")"
+    run bash -c "echo | openssl s_client -connect '$host:$port' -servername '$host' 2>/dev/null | openssl x509 -noout -subject -issuer -enddate"
+    end="$(sed -n 's/^notAfter=//p' <<<"$OUT")"
+    if [ "$DRY_RUN" -eq 1 ]; then :
+    elif [ -z "$end" ]; then warn "$(t "Could not read the certificate." "Non riesco a leggere il certificato.")"
+    else
+      days=$(( ($(date -d "$end" +%s 2>/dev/null || echo 0) - $(date +%s)) / 86400 ))
+      if [ "$days" -lt 0 ]; then bad "$(t "The certificate has EXPIRED" "Il certificato è SCADUTO") ($end)."
+      elif [ "$days" -lt 15 ]; then warn "$(t "The certificate expires in $days days" "Il certificato scade tra $days giorni") ($end)."
+      else good "$(t "Certificate valid for $days more days" "Certificato valido per altri $days giorni") ($end)."; fi
+    fi
+  fi
+  recap
+}
+
+# --------------------------------------------------------------------------
+# sandbox-lan
+# --------------------------------------------------------------------------
+do_lan() {
+  local dev cidr prefix count
+  title "$(t "Which devices are on my network?" "Quali dispositivi ci sono nella mia rete?")"
+  say "${Y}$(t "Scan only networks that are yours or that you are allowed to test." "Scansiona solo reti tue o che sei autorizzato a provare.")${N}"
+
+  step "$(t "Which network am I on?" "In che rete sono?")"
+  say "$(t "The address with '/24' (or similar) describes your network: /24 = 254 possible devices." "L'indirizzo con '/24' (o simile) descrive la tua rete: /24 = 254 dispositivi possibili.")"
+  run ip -br -4 addr show scope global
+  dev="$(default_dev)"; [ -n "$dev" ] || dev="$(awk 'NR == 1 {print $1}' <<<"$OUT")"; dev="${dev%%@*}"
+  cidr="$(local_cidr "$dev")"
+  if [ "$DRY_RUN" -eq 1 ]; then dev="${dev:-eth0}"; cidr="${cidr:-192.168.1.5/24}"
+  elif [ -z "$cidr" ]; then bad "$(t "No network address found." "Nessun indirizzo di rete trovato.")"; recap; return 1; fi
+  prefix="${cidr##*/}"
+  good "$(t "Interface" "Interfaccia") $dev, $(t "network of" "rete di") $cidr."
+  if [ "$prefix" -lt 22 ]; then
+    warn "$(t "This network is large (/$prefix): the scan can take long." "Questa rete è grande (/$prefix): la scansione può durare a lungo.")"
+    confirm "$(t "Scan it anyway?" "La scansiono lo stesso?")" || { recap; return 0; }
+  fi
+
+  step "$(t "Who answers?" "Chi risponde?")"
+  if command -v arp-scan >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ]; then
+    say "$(t "arp-scan asks every address of the network 'who are you?' at the lowest level: devices cannot hide from it. For each: address, MAC (the card's serial) and maker." "arp-scan chiede a ogni indirizzo della rete 'chi sei?' al livello più basso: i dispositivi non possono nascondersi. Per ognuno: indirizzo, MAC (la matricola della scheda) e produttore.")"
+    run arp-scan -I "$dev" --localnet
+    count="$(grep -cE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+[[:space:]]' <<<"$OUT" || true)"
+  elif have nmap network; then
+    say "$(t "nmap pings every address of the network and lists the ones that answer." "nmap fa un ping a ogni indirizzo della rete ed elenca quelli che rispondono.")"
+    run nmap -sn -n "$cidr"
+    count="$(grep -c 'Nmap scan report' <<<"$OUT" || true)"
+  else recap; return 1; fi
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if [ "${count:-0}" -gt 0 ]; then good "$count $(t "devices found." "dispositivi trovati.")"
+    else warn "$(t "No device found: in a container or VM behind NAT you only see the virtual network, not your home or office one." "Nessun dispositivo trovato: in un container o una VM dietro NAT vedi solo la rete virtuale, non quella di casa o dell'ufficio.")"; fi
+    hint "$(t "To see what a device offers: sandbox-host <address>" "Per vedere cosa offre un dispositivo: sandbox-host <indirizzo>")"
+  fi
+  recap
+}
+
+# --------------------------------------------------------------------------
+# fio helper: speed_test <folder> -> prints MB/s of write and read
+# --------------------------------------------------------------------------
+fio_mbs() { awk -F'[=,(]' '/^ *(WRITE|READ): bw=/ {v = $2; if (v ~ /GiB\/s/) {sub(/GiB\/s.*/, "", v); v *= 1024} else if (v ~ /MiB\/s/) sub(/MiB\/s.*/, "", v); else if (v ~ /KiB\/s/) {sub(/KiB\/s.*/, "", v); v /= 1024} printf "%d", v; exit}' <<<"$1"; }
+SPEED_W=""; SPEED_R=""
+speed_test() {
+  local dir="$1" file free
+  SPEED_W=""; SPEED_R=""
+  have fio storage || return 1
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if [ ! -d "$dir" ] || [ ! -w "$dir" ]; then bad "$(t "'$dir' is not a folder I can write to." "'$dir' non è una cartella in cui posso scrivere.")"; return 1; fi
+    free="$(df -Pm "$dir" | awk 'NR == 2 {print $4}')"
+    [ "${free:-0}" -ge 600 ] || { warn "$(t "Less than 600 MB free in '$dir': speed test skipped." "Meno di 600 MB liberi in '$dir': test di velocità saltato.")"; return 1; }
+  fi
+  file="$dir/sandbox-speedtest.$$.tmp"
+  say "$(t "fio writes a 256 MB test file and reads it back, bypassing the memory cache, then the file is deleted." "fio scrive un file di prova da 256 MB e lo rilegge, saltando la cache in memoria, poi il file viene eliminato.")"
+  run fio --name=write --filename="$file" --size=256M --bs=1M --rw=write --direct=1 --end_fsync=1
+  if [ "$DRY_RUN" -eq 0 ] && grep -qi 'invalid argument\|direct' <<<"$OUT" && [ -z "$(fio_mbs "$OUT")" ]; then
+    say "$(t "This folder does not support direct access: repeating through the cache (less precise)." "Questa cartella non supporta l'accesso diretto: ripeto passando dalla cache (meno preciso).")"
+    run fio --name=write --filename="$file" --size=256M --bs=1M --rw=write --end_fsync=1
+    SPEED_W="$(fio_mbs "$OUT")"
+    run fio --name=read --filename="$file" --size=256M --bs=1M --rw=read
+  else
+    SPEED_W="$(fio_mbs "$OUT")"
+    run fio --name=read --filename="$file" --size=256M --bs=1M --rw=read --direct=1
+  fi
+  SPEED_R="$(fio_mbs "$OUT")"
+  rm -f "$file"
+  [ "$DRY_RUN" -eq 1 ] && return 0
+  if [ -n "$SPEED_W" ] && [ -n "$SPEED_R" ]; then
+    good "$(t "Write" "Scrittura") $SPEED_W MiB/s, $(t "read" "lettura") $SPEED_R MiB/s $(t "in" "in") $dir."
+  else warn "$(t "The speed test gave no result." "Il test di velocità non ha dato risultati.")"; return 1; fi
+}
+speed_scale() {
+  say "$(t "For comparison: a 1 Gbit/s network carries at most about 110 MiB/s, 2.5 Gbit/s about 280; a hard disk does 100-250, a SATA SSD about 500, an NVMe SSD thousands." "Per confronto: una rete a 1 Gbit/s porta al massimo circa 110 MiB/s, a 2,5 Gbit/s circa 280; un disco meccanico fa 100-250, un SSD SATA circa 500, un SSD NVMe migliaia.")"
+}
+
+# --------------------------------------------------------------------------
+# sandbox-nas
+# --------------------------------------------------------------------------
+do_nas() {
+  local host="${1:-}" dir="${2:-}" p names="" user net=""
+  title "$(t "Is the NAS (or file server) reachable, and how fast is it?" "Il NAS (o file server) è raggiungibile, e quanto è veloce?")"
+  [ -n "$host" ] || host="$(ask "$(t "Name or address of the NAS" "Nome o indirizzo del NAS")")"
+  [ -n "$host" ] || { say "$(t "A host is needed, e.g.: sandbox-nas 192.168.1.20" "Serve un host, es.: sandbox-nas 192.168.1.20")"; return 1; }
+
+  step "$(t "Is it on?" "È acceso?")"
+  check_ping "$host" "$host" 20
+
+  step "$(t "Which file services does it offer?" "Quali servizi per i file offre?")"
+  say "$(t "445 = Windows/SMB shares; 2049 = NFS; 22 = SSH/SFTP; 5201 = iperf3 (speed measurement, if you started it)." "445 = condivisioni Windows/SMB; 2049 = NFS; 22 = SSH/SFTP; 5201 = iperf3 (misura della velocità, se lo hai avviato).")"
+  for p in 445 2049 22 5201; do
+    check_port "$host" "$p"
+    [ "$PORT_STATE" = open ] && names+="$p "
+  done
+  if [ "$DRY_RUN" -eq 0 ]; then
+    if [ -n "$names" ]; then good "$(t "Open ports:" "Porte aperte:") $names"
+    else bad "$(t "No file service answers: the NAS is off, on another network, or its services are disabled." "Nessun servizio per i file risponde: il NAS è spento, in un'altra rete, o ha i servizi disattivati.")"; fi
+  fi
+
+  if { [ "$DRY_RUN" -eq 1 ] || [[ " $names" == *" 445 "* ]]; } && have smbclient storage; then
+    step "$(t "Which shares does it have? (SMB)" "Quali condivisioni ha? (SMB)")"
+    user="$(ask "$(t "User name for the shares (empty = guest access, no password)" "Nome utente per le condivisioni (vuoto = accesso ospite, senza password)")")"
+    if [ -n "$user" ]; then
+      say "$(t "smbclient will ask for the password of '$user'." "smbclient chiederà la password di '$user'.")"
+      run_live smbclient -L "//$host" -U "$user"
+      [ "$RC" -eq 0 ] && good "$(t "Login as '$user' accepted: the shares are listed above ('Disk' lines)." "Accesso come '$user' accettato: le condivisioni sono elencate sopra (righe 'Disk').")"
+      [ "$RC" -ne 0 ] && [ "$DRY_RUN" -eq 0 ] && bad "$(t "Login refused or list not available: check user name, password and the NAS permissions." "Accesso rifiutato o elenco non disponibile: controlla nome utente, password e i permessi sul NAS.")"
+    else
+      run smbclient -L "//$host" -N
+      if [ "$DRY_RUN" -eq 1 ]; then :
+      elif [ "$RC" -eq 0 ] && grep -q 'Disk' <<<"$OUT"; then good "$(t "Guest access works: the 'Disk' lines are the shares." "L'accesso ospite funziona: le righe 'Disk' sono le condivisioni.")"
+      else warn "$(t "The NAS does not show its shares to guests: run again and give a user name." "Il NAS non mostra le condivisioni agli ospiti: rilancia e indica un nome utente.")"; fi
+    fi
+  fi
+
+  step "$(t "How fast is the network between here and the NAS?" "Quanto è veloce la rete tra qui e il NAS?")"
+  if [ "$DRY_RUN" -eq 1 ] || [[ " $names" == *" 5201 "* ]]; then
+    if have iperf3 bandwidth; then
+      say "$(t "iperf3 sends data for 5 seconds, from memory to memory: it measures the network alone, without disks." "iperf3 manda dati per 5 secondi, da memoria a memoria: misura solo la rete, senza i dischi.")"
+      run iperf3 -c "$host" -t 5
+      net="$(awk '/receiver/ {for (i = 1; i <= NF; i++) if ($i ~ /bits\/sec/) {print $(i - 1) " " $i; exit}}' <<<"$OUT")"
+      if [ "$DRY_RUN" -eq 1 ]; then :
+      elif [ -n "$net" ]; then good "$(t "Network speed:" "Velocità della rete:") $net."
+      else warn "$(t "iperf3 gave no result (the server may be busy: try again)." "iperf3 non ha dato risultati (il server potrebbe essere occupato: riprova).")"; fi
+    fi
+  else
+    say "$(t "To measure it, start an iperf3 server on the NAS (over SSH, or as a container/package), then run this program again:" "Per misurarla, avvia un server iperf3 sul NAS (via SSH, o come container/pacchetto), poi rilancia questo programma:")"
+    say "    iperf3 -s"
+  fi
+
+  [ -n "$dir" ] || dir="$(ask "$(t "Folder where a share of the NAS is mounted, to test its speed (empty = skip)" "Cartella in cui è montata una condivisione del NAS, per provarne la velocità (vuoto = salta)")")"
+  if [ -n "$dir" ]; then
+    step "$(t "How fast is the share itself?" "Quanto è veloce la condivisione?")"
+    if speed_test "$dir"; then
+      speed_scale
+      hint "$(t "Fast network but slow share: the limit is the disks of the NAS or the sharing protocol. Both slow: look at cables, switch ports and link speed (ethtool)." "Rete veloce ma condivisione lenta: il limite sono i dischi del NAS o il protocollo di condivisione. Lente entrambe: guarda cavi, porte dello switch e velocità del collegamento (ethtool).")"
+    fi
+  else
+    hint "$(t "To mount a share (VM, physical machine or privileged container): mount -t cifs //$host/<share> /mnt -o username=<user>" "Per montare una condivisione (VM, macchina fisica o container privilegiato): mount -t cifs //$host/<condivisione> /mnt -o username=<utente>")"
+  fi
+  recap
+}
+
+# --------------------------------------------------------------------------
+# sandbox-disk
+# --------------------------------------------------------------------------
+do_disk() {
+  local dir="${1:-}" d found=0 use
+  title "$(t "Disks: what is there, is it healthy, how fast is it?" "Dischi: cosa c'è, è in salute, quanto è veloce?")"
+
+  step "$(t "Which disks and partitions are there?" "Quali dischi e partizioni ci sono?")"
+  say "$(t "'disk' lines are whole disks, 'part' lines are their partitions; MOUNTPOINT is the folder where each one appears." "Le righe 'disk' sono dischi interi, le righe 'part' le loro partizioni; MOUNTPOINT è la cartella in cui ognuna compare.")"
+  if have lsblk storage; then run lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT; fi
+
+  step "$(t "How full are they?" "Quanto sono pieni?")"
+  say "$(t "Above 90% a disk slows down and programs start to fail." "Sopra il 90% un disco rallenta e i programmi cominciano a fallire.")"
+  run df -h -x tmpfs -x devtmpfs -x overlay
+  if [ "$DRY_RUN" -eq 0 ]; then
+    use="$(awk 'NR > 1 {u = $5; sub(/%/, "", u); if (u + 0 >= 90) printf "%s (%s%%) ", $6, u}' <<<"$OUT")"
+    if [ -n "$use" ]; then warn "$(t "Almost full:" "Quasi pieni:") $use"; else good "$(t "No filesystem above 90%." "Nessun filesystem sopra il 90%.")"; fi
+  fi
+
+  step "$(t "Are the disks healthy? (SMART)" "I dischi sono in salute? (SMART)")"
+  say "$(t "Every disk keeps a diary of its own problems (SMART). PASSED = the disk considers itself healthy." "Ogni disco tiene un diario dei propri problemi (SMART). PASSED = il disco si considera sano.")"
+  if have smartctl storage; then
+    run smartctl --scan
+    if [ "$DRY_RUN" -eq 0 ]; then
+      while read -r d _; do
+        [[ "$d" == /dev/* ]] || continue
+        found=1
+        run smartctl -H "$d"
+        if grep -qiE 'PASSED|OK$' <<<"$OUT"; then good "$d: $(t "healthy" "sano")."
+        elif grep -qi 'FAILED' <<<"$OUT"; then bad "$d: $(t "the disk reports a FAILURE: back up now and replace it." "il disco segnala un GUASTO: fai subito un backup e sostituiscilo.")"
+        else warn "$d: $(t "no health verdict (virtual disk, or SMART not available)." "nessun verdetto (disco virtuale, o SMART non disponibile).")"; fi
+      done <<<"$(grep '^/dev/' <<<"$OUT")"
+      [ "$found" -eq 1 ] || warn "$(t "No disk with SMART found: normal in a container (run it on the host) and in a VM with virtual disks." "Nessun disco con SMART trovato: normale in un container (lancialo sull'host) e in una VM con dischi virtuali.")"
+      hint "$(t "Full details of a disk (hours, temperature, errors): smartctl -a /dev/sda" "Tutti i dettagli di un disco (ore, temperatura, errori): smartctl -a /dev/sda")"
+    fi
+  fi
+
+  [ -n "$dir" ] || { confirm "$(t "Measure the speed of a folder too? (writes a 256 MB temporary file)" "Misuro anche la velocità di una cartella? (scrive un file temporaneo da 256 MB)")" && dir="$(ask "$(t "Folder" "Cartella")" "$PWD")"; }
+  if [ -n "$dir" ]; then
+    step "$(t "How fast is it?" "Quanto è veloce?")"
+    speed_test "$dir" && speed_scale
+  fi
+  recap
+}
+
+# --------------------------------------------------------------------------
+# sandbox-traffic
+# --------------------------------------------------------------------------
+do_traffic() {
+  local dev choice
+  title "$(t "Who is using the network?" "Chi sta usando la rete?")"
+  dev="$(default_dev)"; dev="${dev:-eth0}"
+
+  step "$(t "How much traffic passed, over time?" "Quanto traffico è passato, nel tempo?")"
+  say "$(t "vnStat counts the traffic in the background. rx = received, tx = sent. Just after the installation it has no data yet." "vnStat conta il traffico in sottofondo. rx = ricevuto, tx = inviato. Appena installato non ha ancora dati.")"
+  if have vnstat bandwidth; then run vnstat -i "$dev"; fi
+
+  step "$(t "Who is using it right now?" "Chi la sta usando adesso?")"
+  say "$(t "Two live views. Both stay open until you press 'q'." "Due viste in diretta. Restano aperte finché non premi 'q'.")"
+  say "  1) $(t "by connection: which addresses talk to which, and how fast (iftop)" "per connessione: quali indirizzi parlano con quali, e a che velocità (iftop)")"
+  say "  2) $(t "by program: which process on this system uses the network (nethogs)" "per programma: quale processo di questo sistema usa la rete (nethogs)")"
+  say "  0) $(t "none" "nessuna")"
+  if [ "$DRY_RUN" -eq 1 ]; then run iftop -i "$dev" -n -P; run nethogs "$dev"; recap; return 0; fi
+  choice="$(ask "$(t "Choice" "Scelta")" 0)"
+  case "$choice" in
+    1) have iftop bandwidth && { say "$(t "Columns on the right: average speed over the last 2, 10 and 40 seconds." "Colonne a destra: velocità media negli ultimi 2, 10 e 40 secondi.")"; run_live iftop -i "$dev" -n -P; } ;;
+    2) have nethogs bandwidth && { say "$(t "It only sees the programs of this system, not the other devices of the network." "Vede solo i programmi di questo sistema, non gli altri dispositivi della rete.")"; run_live nethogs "$dev"; } ;;
+  esac
+  recap
+}
+
+# --------------------------------------------------------------------------
+# Menu
+# --------------------------------------------------------------------------
+reset_state() { STEP=0; USED=(); FINDINGS=(); }
+pause() { echo; printf '%s ' "$(t "Press Enter to go back to the menu..." "Premi Invio per tornare al menu...")"; read -r _ || true; }
+
+main_menu() {
+  local choice
+  SANDBOX_MENU_STDIN=1
+  while true; do
+    echo
+    echo "${B}${C}=== Linux Sandbox - $(t "guided programs" "programmi guidati") ===${N}"
+    t "Each one explains what it does, shows the commands it runs and what the result means." "Ognuno spiega cosa fa, mostra i comandi che lancia e cosa significa il risultato."; echo
+    echo
+    echo "   1) $(t "Is the internet connection healthy?" "La connessione a internet è sana?")                    ${D}sandbox-internet${N}"
+    echo "   2) $(t "Measure the speed of the line" "Misura la velocità della linea")                          ${D}speedtest-menu${N}"
+    echo "   3) $(t "Why can't I reach a host or a service?" "Perché non raggiungo un host o un servizio?")                 ${D}sandbox-host${N}"
+    echo "   4) $(t "Do names (DNS) work?" "I nomi (DNS) funzionano?")                                   ${D}sandbox-dns${N}"
+    echo "   5) $(t "Does a website answer? Timings and certificate" "Un sito risponde? Tempi e certificato")         ${D}sandbox-web${N}"
+    echo "   6) $(t "Which devices are on my network?" "Quali dispositivi ci sono nella mia rete?")                       ${D}sandbox-lan${N}"
+    echo "   7) $(t "Is the NAS reachable, and how fast is it?" "Il NAS è raggiungibile, e quanto è veloce?")              ${D}sandbox-nas${N}"
+    echo "   8) $(t "Disks: health and speed" "Dischi: salute e velocità")                                ${D}sandbox-disk${N}"
+    echo "   9) $(t "Who is using the network?" "Chi sta usando la rete?")                              ${D}sandbox-traffic${N}"
+    echo "  10) $(t "Overview of this system" "Riepilogo di questo sistema")                                ${D}sandbox-info${N}"
+    echo "  11) $(t "Passa all'italiano" "Switch to English")"
+    echo "   0) $(t "Exit" "Esci")"
+    printf '> '
+    read -r choice || break
+    reset_state
+    case "$choice" in
+      1) do_internet; pause ;;
+      2) if command -v speedtest-menu >/dev/null 2>&1; then speedtest-menu; else have speedtest-menu bandwidth; pause; fi ;;
+      3) do_host; pause ;;
+      4) do_dns; pause ;;
+      5) do_web; pause ;;
+      6) do_lan; pause ;;
+      7) do_nas; pause ;;
+      8) do_disk; pause ;;
+      9) do_traffic; pause ;;
+      10) if command -v sandbox-info >/dev/null 2>&1; then sandbox-info; else have sandbox-info; fi; pause ;;
+      11) if [ "$UI_LANG" = it ]; then UI_LANG=en; else UI_LANG=it; fi
+          if mkdir -p "$CONF_DIR" 2>/dev/null; then echo "$UI_LANG" >"$CONF_DIR/lang" 2>/dev/null || true; fi ;;
+      0|q|Q) break ;;
+    esac
+  done
+}
+
+# --------------------------------------------------------------------------
+# Entry point: the task comes from the name of the command (sandbox-host...)
+# or from the first argument (sandbox-menu host ...)
+# --------------------------------------------------------------------------
+TASK="$(basename "$0")"; TASK="${TASK#sandbox-}"
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -y|--yes)     ASSUME_YES=1 ;;
+    -n|--dry-run) DRY_RUN=1; ASSUME_YES=1 ;;
+    --lang)       set_lang "${2:-en}"; shift ;;
+    --lang=*)     set_lang "${1#--lang=}" ;;
+    -h|--help)    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --)           shift; ARGS+=("$@"); break ;;
+    -*)           echo "$(t "Unknown option" "Opzione sconosciuta"): $1 (--help)" >&2; exit 2 ;;
+    *)            ARGS+=("$1") ;;
+  esac
+  shift
+done
+if [ "$TASK" = menu ] && [ ${#ARGS[@]} -gt 0 ]; then TASK="${ARGS[0]}"; ARGS=("${ARGS[@]:1}"); fi
+# A terminal on stdin lets the programs ask questions; so does the menu
+[ -t 0 ] && SANDBOX_MENU_STDIN=1
+: "${SANDBOX_MENU_STDIN:=}"
+
+case "$TASK" in
+  menu)     main_menu ;;
+  internet) do_internet ;;
+  host)     do_host "${ARGS[@]}" ;;
+  dns)      do_dns "${ARGS[@]}" ;;
+  web)      do_web "${ARGS[@]}" ;;
+  lan)      do_lan ;;
+  nas)      do_nas "${ARGS[@]}" ;;
+  disk)     do_disk "${ARGS[@]}" ;;
+  traffic)  do_traffic ;;
+  *)        echo "$(t "Unknown program" "Programma sconosciuto"): $TASK (--help)" >&2; exit 2 ;;
+esac
+SANDBOX_MENU_EOF
+chmod 0755 /usr/local/bin/sandbox-menu
+GUIDED_PROGRAMS=(internet host dns web lan nas disk traffic)
+for name in "${GUIDED_PROGRAMS[@]}"; do
+  ln -sf sandbox-menu "/usr/local/bin/sandbox-$name"
+done
+ok "Guided programs installed: 'sandbox-menu' and ${#GUIDED_PROGRAMS[@]} commands (e.g. sandbox-internet, sandbox-host)."
 
 if [[ " ${SELECTED[*]} " == *" bandwidth "* ]]; then
   info "Installing helper command 'speedtest-find'..."
@@ -1583,7 +2340,7 @@ log "DONE  total $(fmt_time $((SECONDS - SCRIPT_START)))"
 for t in "${STEP_TIMES[@]}"; do detail "$t"; done
 echo
 info "Finished: $(date '+%A %Y-%m-%d %H:%M:%S %Z (UTC%z)')"
-info "Run 'sandbox-info' for an overview of the system."
+info "Run 'sandbox-menu' for the guided programs, 'sandbox-info' for an overview of the system."
 info "Tools guide: https://github.com/KonjikiNoYami1991/Sandbox/blob/main/docs/TOOLS.md"
 info "Full log: $LOG_FILE"
 # A reboot is needed when apt says so, or when the running kernel's modules

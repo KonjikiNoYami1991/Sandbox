@@ -17,6 +17,7 @@ The examples use `eth0`, the usual interface name in LXC and Docker containers. 
 
 ## 📑 Contents
 
+- [Guided programs](#-guided-programs)
 - [Speed tests](#-speed-tests)
   - [Interactive speed test](#interactive-speed-test-speedtest-menu)
   - [Ookla Speedtest CLI](#ookla-speedtest-cli-speedtest-ookla)
@@ -38,6 +39,55 @@ The examples use `eth0`, the usual interface name in LXC and Docker containers. 
 - [Terminal and file utilities](#-terminal-and-file-utilities)
 - [Troubleshooting recipes](#-troubleshooting-recipes)
 - [Sources](#-sources)
+
+---
+
+## 🧭 Guided programs
+
+You don't have to know the commands. These programs do the most common jobs for you, step by step. Each one:
+
+- says in plain words what it is about to check and why;
+- shows the **exact command** it runs, so you learn it and can repeat it by hand;
+- explains what the result means, with a verdict: `[ OK ]`, `[ !! ]` (attention) or `[FAIL]`;
+- ends with a summary and the list of the commands it used.
+
+They are ordinary commands: type the name from any folder.
+
+```bash
+sandbox-menu
+```
+
+| Command | The question it answers | What it checks |
+|---------|-------------------------|----------------|
+| `sandbox-menu` | Where do I start? | Menu with all the programs below, plus the speed test and the system overview |
+| `sandbox-internet` | Is the connection healthy? Where is the problem? | Default route, gateway, internet by address, DNS, a website; optionally the quality of the whole path |
+| `sandbox-host 192.168.1.10 443` | Why can't I reach this host or service? | Name, route, ping, ARP on the local network, the port (open, refused or filtered), the path |
+| `sandbox-dns example.com` | Do names work, and how fast? | Your DNS compared with three public ones: answers and response times |
+| `sandbox-web https://example.com` | Does a website answer? | Time of each phase of the request, HTTP status, certificate and days until it expires |
+| `sandbox-lan` | Which devices are on my network? | Scan of your own network: address, MAC and maker of each device |
+| `sandbox-nas 192.168.1.20` | Is the NAS reachable, and how fast is it? | Ping, file services (SMB, NFS, SSH), list of the shares, network speed with iperf3, speed of a mounted share |
+| `sandbox-disk` | What disks are there, are they healthy, how fast are they? | Disks and partitions, free space, SMART health, read and write speed of a folder |
+| `sandbox-traffic` | Who is using the network? | Traffic over time (vnStat), then live by connection or by program |
+
+Without arguments they ask for what they need (which host, which folder), suggesting a default. Options, to put before the arguments:
+
+| Option | What it does |
+|--------|--------------|
+| `-n`, `--dry-run` | Shows and explains the commands **without running them**: good for learning, or to see what a program would do |
+| `-y`, `--yes` | Does not ask before the longer or heavier steps, and uses the defaults: handy in scripts |
+| `--lang it` / `--lang en` | Language of the explanations. The default is the system's language; the menu has an entry to switch, and remembers it |
+| `-h`, `--help` | Short help |
+
+An example, with the explanations in Italian and nothing executed:
+
+```bash
+sandbox-host --lang it --dry-run 192.168.1.10 443
+```
+
+> [!NOTE]
+> The programs only read and measure: they change nothing on the system or on the network. Two write a temporary file, which they delete at the end: `sandbox-disk` and `sandbox-nas`, when you ask them to measure the speed of a folder (256 MB). `sandbox-lan` scans the network you are connected to: use it only on networks that are yours or that you are allowed to test.
+
+Re-running the setup script updates the programs.
 
 ---
 
@@ -566,7 +616,7 @@ Delete the test file when you are done: `rm /mnt/fio.test`.
 
 ## 🧪 Troubleshooting recipes
 
-Short paths through the tools above, for the most common questions. Each step narrows the problem down: stop at the first one that fails.
+The [guided programs](#-guided-programs) do most of this for you (`sandbox-internet`, `sandbox-dns`, `sandbox-host`, `sandbox-nas`). Here are the same paths by hand, for the most common questions. Each step narrows the problem down: stop at the first one that fails.
 
 ### "The internet feels slow"
 

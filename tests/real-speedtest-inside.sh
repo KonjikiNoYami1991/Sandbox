@@ -28,6 +28,23 @@ speedtest-ookla -s "$LAST_ID" -p no || true
 tail -n 1 "$DATA/history.csv" | grep -qE '^"[^"]+","[0-9]+","[^"]+","[^"]*","[0-9.]+ ms","[0-9.]+ Mbps","[0-9.]+ Mbps",'
 echo "ok    real result parsed and saved"
 
+# Guided programs against the real network of the runner
+echo; echo "=== Guided programs, for real"
+GUIDED_FAILED=0
+guided() {   # guided <text that must appear> <command...>
+  local expected="$1" out; shift
+  out="$("$@" 2>&1)" || true
+  echo "$out"
+  if grep -qF -- "$expected" <<<"$out"; then echo "ok    $*"; else echo "FAIL  $*: '$expected' not found"; GUIDED_FAILED=1; fi
+}
+guided "[ OK ] The website answers."      sandbox-internet -y
+guided "[ OK ] Your DNS:"                 sandbox-dns -y example.com
+guided "[ OK ] Certificate valid for"     sandbox-web -y https://example.com
+guided "[ OK ] Port 443 is open"          sandbox-host -y example.com 443
+guided "[ OK ] Write"                     sandbox-disk -y /tmp
+guided "devices found."                   sandbox-lan -y
+[[ $GUIDED_FAILED -eq 0 ]]
+
 # Reference servers of the tools guide: is each ID still in Ookla's public
 # server search for its city? (rows ending with a server ID in backticks)
 # One search per city, with a pause: the search answers badly to bursts.

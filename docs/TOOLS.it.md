@@ -17,6 +17,7 @@ Gli esempi usano `eth0`, il nome abituale dell'interfaccia nei container LXC e D
 
 ## 📑 Indice
 
+- [Programmi guidati](#-programmi-guidati)
 - [Test di velocità](#-test-di-velocità)
   - [Speedtest interattivo](#speedtest-interattivo-speedtest-menu)
   - [Ookla Speedtest CLI](#ookla-speedtest-cli-speedtest-ookla)
@@ -38,6 +39,55 @@ Gli esempi usano `eth0`, il nome abituale dell'interfaccia nei container LXC e D
 - [Terminale e file](#-terminale-e-file)
 - [Ricette di diagnostica](#-ricette-di-diagnostica)
 - [Fonti](#-fonti)
+
+---
+
+## 🧭 Programmi guidati
+
+Non serve conoscere i comandi. Questi programmi fanno al posto tuo i lavori più comuni, un passo alla volta. Ognuno:
+
+- dice con parole semplici cosa sta per controllare e perché;
+- mostra il **comando esatto** che lancia, così lo impari e puoi ripeterlo a mano;
+- spiega cosa significa il risultato, con un verdetto: `[ OK ]`, `[ !! ]` (attenzione) o `[FAIL]`;
+- chiude con un riepilogo e l'elenco dei comandi usati.
+
+Sono comandi normali: scrivi il nome da qualsiasi cartella.
+
+```bash
+sandbox-menu
+```
+
+| Comando | La domanda a cui risponde | Cosa controlla |
+|---------|---------------------------|----------------|
+| `sandbox-menu` | Da dove comincio? | Menu con tutti i programmi qui sotto, più lo speedtest e il riepilogo del sistema |
+| `sandbox-internet` | La connessione è sana? Dov'è il problema? | Rotta predefinita, gateway, internet per indirizzo, DNS, un sito web; a richiesta la qualità di tutto il percorso |
+| `sandbox-host 192.168.1.10 443` | Perché non raggiungo questo host o servizio? | Nome, rotta, ping, ARP in rete locale, la porta (aperta, rifiutata o filtrata), il percorso |
+| `sandbox-dns example.com` | I nomi funzionano, e quanto in fretta? | Il tuo DNS a confronto con tre pubblici: risposte e tempi |
+| `sandbox-web https://example.com` | Un sito risponde? | Tempo di ogni fase della richiesta, stato HTTP, certificato e giorni alla scadenza |
+| `sandbox-lan` | Quali dispositivi ci sono nella mia rete? | Scansione della tua rete: indirizzo, MAC e produttore di ogni dispositivo |
+| `sandbox-nas 192.168.1.20` | Il NAS è raggiungibile, e quanto è veloce? | Ping, servizi per i file (SMB, NFS, SSH), elenco delle condivisioni, velocità della rete con iperf3, velocità di una condivisione montata |
+| `sandbox-disk` | Che dischi ci sono, sono in salute, quanto sono veloci? | Dischi e partizioni, spazio libero, salute SMART, velocità di lettura e scrittura di una cartella |
+| `sandbox-traffic` | Chi sta usando la rete? | Traffico nel tempo (vnStat), poi in diretta per connessione o per programma |
+
+Senza argomenti chiedono quello che serve (quale host, quale cartella), proponendo un valore predefinito. Opzioni, da mettere prima degli argomenti:
+
+| Opzione | Cosa fa |
+|---------|---------|
+| `-n`, `--dry-run` | Mostra e spiega i comandi **senza eseguirli**: utile per imparare, o per vedere cosa farebbe un programma |
+| `-y`, `--yes` | Non chiede conferma prima dei passi più lunghi o pesanti e usa i valori predefiniti: comodo negli script |
+| `--lang it` / `--lang en` | Lingua delle spiegazioni. Di default è la lingua del sistema; il menu ha una voce per cambiarla, e la ricorda |
+| `-h`, `--help` | Aiuto breve |
+
+Un esempio, con le spiegazioni in italiano e senza eseguire nulla:
+
+```bash
+sandbox-host --lang it --dry-run 192.168.1.10 443
+```
+
+> [!NOTE]
+> I programmi leggono e misurano soltanto: non cambiano nulla sul sistema né sulla rete. Due scrivono un file temporaneo, che eliminano alla fine: `sandbox-disk` e `sandbox-nas`, quando chiedi di misurare la velocità di una cartella (256 MB). `sandbox-lan` scansiona la rete a cui sei collegato: usalo solo su reti tue o che sei autorizzato a provare.
+
+Rilanciare lo script di setup aggiorna i programmi.
 
 ---
 
@@ -566,7 +616,7 @@ Alla fine elimina il file di prova: `rm /mnt/fio.test`.
 
 ## 🧪 Ricette di diagnostica
 
-Percorsi brevi tra gli strumenti qui sopra, per le domande più comuni. Ogni passo restringe il problema: fermati al primo che fallisce.
+I [programmi guidati](#-programmi-guidati) fanno gran parte di questo al posto tuo (`sandbox-internet`, `sandbox-dns`, `sandbox-host`, `sandbox-nas`). Qui trovi gli stessi percorsi a mano, per le domande più comuni. Ogni passo restringe il problema: fermati al primo che fallisce.
 
 ### "Internet sembra lento"
 
