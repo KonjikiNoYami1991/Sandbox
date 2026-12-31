@@ -93,8 +93,12 @@ FAKE_DNS=broken menu sandbox-internet -y
 check  "internet: broken DNS found"        "[FAIL] The system's DNS does not answer."
 check  "internet: blames the local DNS"    "A public DNS works"
 
-FAKE_NET=down menu sandbox-internet -y
+FAKE_NET=down FAKE_PORT=filtered menu sandbox-internet -y
 check  "internet: line down, LAN fine"     "the problem is the router's connection or the provider"
+
+FAKE_NET=down FAKE_GW=down menu sandbox-internet -y
+check  "internet: ping blocked, line fine" "this network blocks ping, but connections work"
+absent "internet: blocked ping is no fault" "[FAIL]"
 
 FAKE_GW=loss menu sandbox-internet -y
 check  "internet: packet loss reported"    "40% of the packets are lost"

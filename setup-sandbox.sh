@@ -1260,9 +1260,11 @@ is_int()        { [[ "$1" =~ ^[0-9]+$ ]]; }
 # float_gt A B: is A greater than B?
 float_gt()      { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a + 0 > b + 0) }'; }
 
-# check_ping <target> <label> <slow-ms>: ping 5 times and judge. Returns 0 if it answers
+# check_ping <target> <label> <slow-ms> [soft]: ping 5 times and judge.
+# Returns 0 if it answers. With "soft", no answer is only noted, not counted
+# as a failure: the caller decides, since many networks and hosts block ping.
 check_ping() {
-  local target="$1" label="$2" slow="$3" loss avg
+  local target="$1" label="$2" slow="$3" soft="${4:-}" loss avg
   have ping network || return 2
   run ping -c 5 -W 2 "$target"
   [ "$DRY_RUN" -eq 1 ] && return 0
@@ -1272,7 +1274,8 @@ check_ping() {
   fi
   loss="$(ping_loss "$OUT")"; avg="$(ping_avg "$OUT")"
   if [ -z "$loss" ] || float_gt "$loss" 99; then
-    bad "$label: $(t "no answer" "nessuna risposta")."
+    if [ -n "$soft" ]; then say "${Y}$label: $(t "no answer to ping" "nessuna risposta al ping").${N}"
+    else bad "$label: $(t "no answer" "nessuna risposta")."; fi
     return 1
   fi
   if float_gt "$loss" 0; then
@@ -1322,12 +1325,27 @@ do_internet() {
 
   step "$(t "Does the gateway answer? (local network)" "Il gateway risponde? (rete locale)")"
   say "$(t "ping sends 5 small packets and measures how long the answers take. On a local network: under 5 ms, no loss." "ping manda 5 piccoli pacchetti e misura quanto ci mettono le risposte. In rete locale: sotto i 5 ms, nessuna perdita.")"
-  check_ping "$gw" "$(t "Gateway" "Gateway") $gw" 20; case $? in 0) lan_ok=1 ;; 2) lan_ok=2 ;; esac
-  [ "$lan_ok" -eq 0 ] && hint "$(t "Some routers ignore ping on purpose: if the next step works, this is not a problem." "Alcuni router ignorano il ping di proposito: se il prossimo passo funziona, non è un problema.")"
+  check_ping "$gw" "$(t "Gateway" "Gateway") $gw" 20 soft; case $? in 0) lan_ok=1 ;; 2) lan_ok=2 ;; esac
+  [ "$lan_ok" -eq 0 ] && hint "$(t "Some routers ignore ping on purpose: the next step tells whether it matters." "Alcuni router ignorano il ping di proposito: il prossimo passo dice se conta.")"
 
   step "$(t "Does the internet answer? (by address, without DNS)" "Internet risponde? (per indirizzo, senza DNS)")"
   say "$(t "1.1.1.1 is a public server that is always on. Reaching it by number shows whether the line works, leaving names aside." "1.1.1.1 è un server pubblico sempre acceso. Raggiungerlo per numero mostra se la linea funziona, lasciando da parte i nomi.")"
-  check_ping 1.1.1.1 "Internet (1.1.1.1)" 80; case $? in 0) net_ok=1 ;; 2) net_ok=2 ;; esac
+  check_ping 1.1.1.1 "Internet (1.1.1.1)" 80 soft; case $? in 0) net_ok=1 ;; 2) net_ok=2 ;; esac
+  if [ "$net_ok" -ne 1 ] && [ "$DRY_RUN" -eq 0 ] && command -v nc >/dev/null 2>&1; then
+    say "$(t "Some networks block ping. Let's try a real connection to the same server (port 443, the one of websites)." "Alcune reti bloccano il ping. Proviamo una connessione vera allo stesso server (porta 443, quella dei siti web).")"
+    check_port 1.1.1.1 443
+    if [ "$PORT_STATE" = open ]; then
+      good "$(t "Internet is reachable (this network blocks ping, but connections work)." "Internet è raggiungibile (questa rete blocca il ping, ma le connessioni funzionano).")"; net_ok=3
+    elif [ "$net_ok" -eq 0 ]; then
+      bad "Internet (1.1.1.1): $(t "no answer" "nessuna risposta")."
+    fi
+  elif [ "$net_ok" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+    bad "Internet (1.1.1.1): $(t "no answer" "nessuna risposta")."
+  fi
+  if [ "$lan_ok" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+    if [ "$net_ok" -eq 1 ] || [ "$net_ok" -eq 3 ]; then say "$(t "The gateway ignores ping but lets the traffic through: no problem there." "Il gateway ignora il ping ma lascia passare il traffico: lì nessun problema.")"
+    else bad "$(t "Gateway" "Gateway") $gw: $(t "no answer" "nessuna risposta")."; fi
+  fi
   if [ "$net_ok" -eq 0 ]; then
     if [ "$lan_ok" -eq 1 ]; then
       hint "$(t "The local network works but the internet does not answer: the problem is the router's connection or the provider." "La rete locale funziona ma internet non risponde: il problema è il collegamento del router o l'operatore.")"
@@ -1365,7 +1383,7 @@ do_internet() {
       good "$(t "The website answers." "Il sito risponde.")"
     else
       bad "$(t "The website does not open" "Il sito non si apre") (curl: $RC)."
-      [ "$dns_ok" -eq 1 ] && [ "$net_ok" -eq 1 ] && hint "$(t "Line and DNS work, so something blocks web traffic: a firewall or a proxy." "Linea e DNS funzionano, quindi qualcosa blocca il traffico web: un firewall o un proxy.")"
+      [ "$dns_ok" -eq 1 ] && [ "$net_ok" -ne 0 ] && hint "$(t "Line and DNS work, so something blocks web traffic: a firewall or a proxy." "Linea e DNS funzionano, quindi qualcosa blocca il traffico web: un firewall o un proxy.")"
     fi
   fi
 
@@ -1418,7 +1436,7 @@ do_host() {
   fi
 
   step "$(t "Is the host on? (ping)" "L'host è acceso? (ping)")"
-  check_ping "$addr" "$host" 150 && alive=1
+  check_ping "$addr" "$host" 150 soft && alive=1
   if [ "$alive" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
     hint "$(t "No answer does not prove it is off: many hosts and firewalls ignore ping. The next steps tell more." "Nessuna risposta non prova che sia spento: molti host e firewall ignorano il ping. I prossimi passi dicono di più.")"
     if ! grep -q ' via ' <<<"$route" && command -v arping >/dev/null 2>&1; then
@@ -1437,7 +1455,7 @@ do_host() {
     say "$(t "A host can be on while the service is not: here we try to open a connection to that port." "Un host può essere acceso e il servizio no: qui proviamo ad aprire una connessione su quella porta.")"
     check_port "$addr" "$port"
     case "$PORT_STATE" in
-      open)     good "$(t "Port $port is open: the service accepts connections." "La porta $port è aperta: il servizio accetta connessioni.")"
+      open)     good "$(t "Port $port is open: the service accepts connections." "La porta $port è aperta: il servizio accetta connessioni.")"; alive=1
                 hint "$(t "If the program still fails, the problem is above the network: login, certificate, configuration." "Se il programma fallisce lo stesso, il problema è sopra la rete: accesso, certificato, configurazione.")" ;;
       refused)  bad "$(t "Port $port refuses the connection: the host is on, but no service listens on that port (stopped, or on another port)." "La porta $port rifiuta la connessione: l'host è acceso, ma nessun servizio ascolta su quella porta (fermo, o su un'altra porta).")" ;;
       filtered) bad "$(t "Port $port does not answer (timeout): a firewall drops the packets, or the host is unreachable." "La porta $port non risponde (timeout): un firewall scarta i pacchetti, oppure l'host è irraggiungibile.")" ;;
@@ -1459,6 +1477,9 @@ do_host() {
     say "$(t "Each line is a router on the way. Lines of '*' to the end show where the traffic is stopped." "Ogni riga è un router lungo la strada. Righe di '*' fino alla fine mostrano dove il traffico viene fermato.")"
     if [ -n "$port" ]; then run traceroute -n -w 2 -q 1 -m 15 -T -p "$port" "$addr"
     else run traceroute -n -w 2 -q 1 -m 15 "$addr"; fi
+  fi
+  if [ "$DRY_RUN" -eq 0 ] && [ "$alive" -eq 0 ] && [ -z "$PORT_STATE" ]; then
+    warn "$(t "$host does not answer ping and shows no open service: it is off, unreachable, or behind a firewall." "$host non risponde al ping e non mostra servizi aperti: è spento, irraggiungibile o dietro un firewall.")"
   fi
   recap
 }
