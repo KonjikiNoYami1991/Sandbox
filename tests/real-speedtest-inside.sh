@@ -4,7 +4,7 @@
 # Running it accepts Ookla's license and privacy policy for this one test.
 set -euo pipefail
 apt-get update -q >/dev/null && apt-get install -y -q curl ca-certificates >/dev/null
-bash /src/setup-sandbox.sh -y --keep-timezone --skip-upgrade --only bandwidth,web,tools
+bash /src/setup-sandbox.sh -y --keep-timezone --skip-upgrade --only network,bandwidth,web,storage,tools
 
 echo; echo "=== Options of the installed clients"
 speedtest-ookla --version | head -n 1

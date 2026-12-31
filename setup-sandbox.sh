@@ -1169,6 +1169,7 @@ hint()    { echo "    ${D}-> $*${N}"; }
 # have <command> [group]: is the tool installed? Says how to get it if not
 have() {
   command -v "$1" >/dev/null 2>&1 && return 0
+  [ "$DRY_RUN" -eq 1 ] && return 0   # a dry run only shows the commands
   say "${Y}$(t "'$1' is not installed" "'$1' non è installato")${N}${2:+ $(t "(group '$2' of setup-sandbox.sh)" "(gruppo '$2' di setup-sandbox.sh)")}"
   return 1
 }
@@ -1304,6 +1305,7 @@ do_internet() {
   say "$(t "Five checks, from the nearest thing (your router) to the farthest (a website)." "Cinque controlli, dalla cosa più vicina (il tuo router) alla più lontana (un sito web).")"
   say "$(t "The first one that fails tells you where the problem is." "Il primo che fallisce ti dice dov'è il problema.")"
   local gw dev lan_ok=0 net_ok=0 dns_ok=0 answer loss
+  have ip network || return 1
 
   step "$(t "Which way out do I use? (default route)" "Da dove esco? (rotta predefinita)")"
   say "$(t "The default route says to which device (the gateway, usually your router) the traffic for the internet is sent." "La rotta predefinita dice a quale dispositivo (il gateway, di solito il tuo router) viene mandato il traffico per internet.")"
@@ -1388,7 +1390,7 @@ do_internet() {
 # sandbox-host
 # --------------------------------------------------------------------------
 do_host() {
-  local host="${1:-}" port="${2:-}" addr alive=0 route
+  local host="${1:-}" port="${2:-}" addr alive=0 route=""
   title "$(t "Why can't I reach this host or service?" "Perché non raggiungo questo host o servizio?")"
   [ -n "$host" ] || host="$(ask "$(t "Name or address of the host" "Nome o indirizzo dell'host")")"
   [ -n "$host" ] || { say "$(t "A host is needed, e.g.: sandbox-host 192.168.1.10 443" "Serve un host, es.: sandbox-host 192.168.1.10 443")"; return 1; }
@@ -1407,10 +1409,13 @@ do_host() {
     recap; return 1
   else good "$host = $addr"; fi
 
-  step "$(t "Which road leads there?" "Quale strada porta lì?")"
-  say "$(t "'via' means the traffic passes through a router; without it, the host is on your own local network." "'via' vuol dire che il traffico passa da un router; senza, l'host è nella tua stessa rete locale.")"
-  run ip route get "$addr"
-  route="$OUT"
+  route=""
+  if have ip network; then
+    step "$(t "Which road leads there?" "Quale strada porta lì?")"
+    say "$(t "'via' means the traffic passes through a router; without it, the host is on your own local network." "'via' vuol dire che il traffico passa da un router; senza, l'host è nella tua stessa rete locale.")"
+    run ip route get "$addr"
+    route="$OUT"
+  fi
 
   step "$(t "Is the host on? (ping)" "L'host è acceso? (ping)")"
   check_ping "$addr" "$host" 150 && alive=1
@@ -1559,6 +1564,7 @@ do_lan() {
   local dev cidr prefix count
   title "$(t "Which devices are on my network?" "Quali dispositivi ci sono nella mia rete?")"
   say "${Y}$(t "Scan only networks that are yours or that you are allowed to test." "Scansiona solo reti tue o che sei autorizzato a provare.")${N}"
+  have ip network || return 1
 
   step "$(t "Which network am I on?" "In che rete sono?")"
   say "$(t "The address with '/24' (or similar) describes your network: /24 = 254 possible devices." "L'indirizzo con '/24' (o simile) descrive la tua rete: /24 = 254 dispositivi possibili.")"
